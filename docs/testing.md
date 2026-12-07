@@ -66,7 +66,7 @@ Three distinct levels exist; do not conflate them.
 
 Verified: setup script dry run + apply, `tor --verify-config` (as the tor user, never root), v3 hostname generated,
 ONYX on a unix socket, a separate Tor client reaches `/healthz` through the network, `health-check.sh`, and the
-3 Playwright tests (Chromium over SOCKS, timeouts x10). Findings: AppArmor blocked Tor from the unix socket (fixed in
+3 Playwright tests (Chromium over SOCKS, timeouts x10). **The public-room test is intermittent over real Tor** (2 of 4 runs passed; the failing runs never reached "Group key active" in 150 s, with no server error logged). Treat public rooms over Tor as unverified until this is explained. Findings: AppArmor blocked Tor from the unix socket (fixed in
 the setup script); a Tor client must be a different instance (an onion service cannot be tested from itself); Chromium
 logs a COOP notice for plain-HTTP `.onion` origins (expected; Tor Browser treats onion as secure).
 
