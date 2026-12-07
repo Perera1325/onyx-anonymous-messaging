@@ -47,7 +47,7 @@ jobs:
           sudo deployment/tor/setup-onion-service.sh            # dry run first: must change nothing
           sudo deployment/tor/setup-onion-service.sh --apply
           # Diagnostics only: onion-service related log domains, written inside tor's own data directory.
-          echo 'Log [rend,dir,circ]info file /var/lib/tor/hs.log' | sudo tee -a /etc/tor/torrc > /dev/null
+          echo 'Log [rend,dir,circ,edge,app]info file /var/lib/tor/hs.log' | sudo tee -a /etc/tor/torrc > /dev/null
           sudo -u debian-tor tor --verify-config -f /etc/tor/torrc
           sudo systemctl restart tor@default || sudo systemctl restart tor
           HOST="$(sudo cat /var/lib/tor/onyx/hostname)"
@@ -104,6 +104,11 @@ jobs:
       - name: Tor logs on failure
         if: failure()
         run: |
+          echo '--- apparmor / permission diagnostics'
+          sudo aa-status 2>&1 | grep -i tor || true
+          sudo journalctl -k --no-pager 2>/dev/null | grep -i 'apparmor.*tor' | tail -5 || true
+          sudo -u debian-tor curl -sS --max-time 5 --unix-socket /run/onyx/onyx.sock http://localhost/healthz || true
+          sudo grep -iE 'edge|unix|connect|stream|refus' /var/lib/tor/hs.log | sed -E 's/[a-z2-7]{56}/ONION/g' | tail -15 || true
           sudo journalctl -u tor@default --no-pager | tail -25 || true
           tail -n 15 /tmp/torclient/notice.log || true
           echo '--- service onion-service log (filtered)'
