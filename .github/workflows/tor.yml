@@ -47,7 +47,7 @@ jobs:
           sudo deployment/tor/setup-onion-service.sh            # dry run first: must change nothing
           sudo deployment/tor/setup-onion-service.sh --apply
           # Diagnostics only: onion-service related log domains, written inside tor's own data directory.
-          echo 'Log [hs,rend]info file /var/lib/tor/hs.log' | sudo tee -a /etc/tor/torrc > /dev/null
+          echo 'Log [rend,dir,circ]info file /var/lib/tor/hs.log' | sudo tee -a /etc/tor/torrc > /dev/null
           sudo -u debian-tor tor --verify-config -f /etc/tor/torrc
           sudo systemctl restart tor@default || sudo systemctl restart tor
           HOST="$(sudo cat /var/lib/tor/onyx/hostname)"
@@ -78,7 +78,7 @@ jobs:
           install -d -m 0700 /tmp/torclient
           : > /tmp/torclient/torrc   # empty config: do not read the system torrc (it holds the onion service)
           tor -f /tmp/torclient/torrc --defaults-torrc /tmp/torclient/torrc --RunAsDaemon 1 --DataDirectory /tmp/torclient --SocksPort 127.0.0.1:9150 \
-            --ControlPort 0 --Log "notice file /tmp/torclient/notice.log" --Log "[hs,rend]info file /tmp/torclient/hs.log" --PidFile /tmp/torclient/pid
+            --ControlPort 0 --Log "notice file /tmp/torclient/notice.log" --Log "[rend,dir,circ]info file /tmp/torclient/hs.log" --PidFile /tmp/torclient/pid
           for i in $(seq 1 60); do grep -q "Bootstrapped 100%" /tmp/torclient/notice.log && break; sleep 2; done
           grep "Bootstrapped 100%" /tmp/torclient/notice.log
           for i in $(seq 1 40); do
