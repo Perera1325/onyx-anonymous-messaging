@@ -1,0 +1,62 @@
+name: Docker
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose*.yml
+      - package*.json
+      - src/**
+      - public/**
+      - .github/workflows/docker.yml
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build, scan and smoke-test image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Compose files
+        run: |
+          docker compose -f docker-compose.yml config -q
+          ONYX_VERSION=ci docker compose -f docker-compose.prod.example.yml config -q
+      - name: Build image (not pushed)
+        run: docker build -t onyx-anonymous-messaging:ci .
+      - name: Image runs as a non-root user
+        run: |
+          uid="$(docker run --rm --entrypoint id onyx-anonymous-messaging:ci -u)"
+          test "$uid" != "0"
+      - name: Smoke test with the hardened runtime options
+        run: |
+          docker run -d --name onyx-ci --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -p 127.0.0.1:3000:3000 onyx-anonymous-messaging:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/healthz | grep -q '"status":"ok"'; then ok=1; break; fi
+            sleep 1
+          done
+          docker logs onyx-ci >/dev/null 2>&1 || true
+          docker rm -f onyx-ci >/dev/null
+          test "${ok:-0}" = 1
+      - name: Scan image for vulnerabilities (HIGH/CRITICAL with a fix)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: onyx-anonymous-messaging:ci
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
