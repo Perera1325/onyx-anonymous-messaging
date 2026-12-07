@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>ONYX</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <h1>ONYX</h1>
+      <p id="conn" class="status" role="status" aria-live="polite">Connecting…</p>
+    </header>
+
+    <p id="error" class="error" role="alert" hidden></p>
+    <noscript><p class="error">ONYX needs JavaScript for end-to-end encryption.</p></noscript>
+
+    <main>
+      <section id="start" aria-labelledby="start-h">
+        <h2 id="start-h">Anonymous temporary messaging</h2>
+        <p>
+          Text only. No account. Messages are encrypted in your browser and kept in server memory
+          for a few minutes. This does not make you untraceable: see the notes at the bottom.
+        </p>
+
+        <div id="invite-banner" hidden>
+          <p>You were invited to a private room.</p>
+          <button id="accept-invite" type="button">Join the private room</button>
+        </div>
+
+        <h3>Private room</h3>
+        <p>
+          <button id="create-private" type="button">Create private room</button>
+        </p>
+        <form id="join-private-form">
+          <label for="invite-input">Invitation link or secret</label>
+          <input id="invite-input" autocomplete="off" spellcheck="false" />
+          <button type="submit">Join private room</button>
+        </form>
+
+        <h3>Public rooms</h3>
+        <p><button id="refresh-public" type="button">Refresh list</button></p>
+        <ul id="public-list" class="plain"></ul>
+        <p id="public-empty" hidden>No public rooms right now.</p>
+        <form id="create-public-form">
+          <label for="title-input">New public room title (visible to everyone)</label>
+          <input id="title-input" maxlength="40" autocomplete="off" required />
+          <label class="inline"
+            ><input id="listed-input" type="checkbox" checked /> List publicly</label
+          >
+          <button type="submit">Create public room</button>
+        </form>
+      </section>
+
+      <section id="chat" aria-labelledby="chat-h" hidden>
+        <h2 id="chat-h">Room</h2>
+        <p id="room-status" class="status" role="status" aria-live="polite"></p>
+
+        <div id="invite-box" hidden>
+          <label for="invite-link"
+            >Invitation (share only with the person you want to talk to)</label
+          >
+          <input id="invite-link" readonly />
+          <button id="copy-invite" type="button">Copy</button>
+          <p class="note">
+            Anyone with this link can join. It is not sent to the server, but the channel you use to
+            deliver it can read it.
+          </p>
+        </div>
+
+        <details id="verify" hidden>
+          <summary>Verify this conversation</summary>
+          <p>
+            Compare this code with the other participant(s) over a different channel. If it differs,
+            do not trust the conversation.
+          </p>
+          <p><code id="verification"></code></p>
+        </details>
+
+        <details id="members-box">
+          <summary>Participants (<span id="member-count">0</span>)</summary>
+          <ul id="members" class="plain"></ul>
+        </details>
+
+        <ol id="log" class="log" aria-live="polite" aria-label="Messages"></ol>
+
+        <form id="send-form">
+          <label for="text-input">Message (<span id="chars-left">2000</span> left)</label>
+          <textarea
+            id="text-input"
+            rows="3"
+            maxlength="2000"
+            autocomplete="off"
+            disabled
+          ></textarea>
+          <button id="send" type="submit" disabled>Send</button>
+        </form>
+
+        <p>
+          <button id="leave" type="button">Leave room</button>
+          <button id="clear" type="button">Clear session</button>
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <p class="note">
+        Messages expire after 10 minutes and rooms after 30 minutes of inactivity. Closing this tab
+        discards your keys. ONYX cannot prevent screenshots, malicious browser extensions, a
+        compromised device, or traffic analysis. Use Tor Browser for stronger network anonymity.
+      </p>
+    </footer>
+  </body>
+</html>

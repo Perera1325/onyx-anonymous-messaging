@@ -15,7 +15,8 @@ export function resolvePublicDir(): string {
 
 export const CSP_DIRECTIVES = {
   defaultSrc: ["'none'"],
-  scriptSrc: ["'self'"],
+  // 'wasm-unsafe-eval' only permits compiling WebAssembly (libsodium); it does NOT allow eval().
+  scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
   styleSrc: ["'self'"],
   connectSrc: ["'self'"], // same-origin fetch and WebSocket only
   imgSrc: ["'self'"],
