@@ -87,6 +87,7 @@ export class GroupChannel<C = unknown> {
   private signers = new Map<string, Uint8Array>();
   private lastSeq = new Map<string, number>();
   private destroyed = false;
+  private skippedMembers: string[] = [];
 
   constructor(
     private readonly s: Sodium,
@@ -109,6 +110,10 @@ export class GroupChannel<C = unknown> {
   }
   get ready(): boolean {
     return this.epochs.has(this.currentEpoch) && this.currentEpoch > 0;
+  }
+  /** Members the leader could not deliver a key to because their public key is unusable. */
+  get membersWithoutKey(): readonly string[] {
+    return this.skippedMembers;
   }
   get leaderId(): string | undefined {
     return this.roster[0]?.memberId;
@@ -139,9 +144,18 @@ export class GroupChannel<C = unknown> {
   updateRoster(roster: RosterEntry[]): KeySignal[] {
     this.assertLive();
     const sorted = [...roster].sort((a, b) => a.order - b.order);
+    // A malformed entry (the server validates keys, but it is not trusted) must never stop the
+    // roster from being applied for everyone: that member simply cannot sign or receive keys.
     for (const m of sorted) {
-      if (!m.boxPk || !m.signPk) throw new CryptoError('BAD_FORMAT', 'roster entry without keys');
-      this.signers.set(m.memberId, fromB64(this.s, m.signPk));
+      try {
+        if (!m.signPk) throw new CryptoError('BAD_FORMAT', 'roster entry without signing key');
+        const pk = fromB64(this.s, m.signPk);
+        if (pk.length !== 32) throw new CryptoError('BAD_FORMAT', 'signing key size');
+        this.signers.set(m.memberId, pk);
+      } catch {
+        this.signers.delete(m.memberId);
+        continue;
+      }
       if (this.signers.size > MAX_DIRECTORY) {
         const oldest = this.signers.keys().next().value;
         if (oldest !== undefined) this.signers.delete(oldest);
@@ -160,10 +174,19 @@ export class GroupChannel<C = unknown> {
     const key = s.crypto_aead_xchacha20poly1305_ietf_keygen();
     const signals: KeySignal[] = [];
     const plaintext = concat(u32(epoch), key, fromB64(s, this.rosterHash));
+    const skipped: string[] = [];
     for (const m of this.roster) {
-      if (m.memberId === this.selfId || !m.boxPk) continue;
+      if (m.memberId === this.selfId) continue;
+      let ct: Uint8Array;
       const nonce = s.randombytes_buf(NONCE_BYTES);
-      const ct = s.crypto_box_easy(plaintext, nonce, fromB64(s, m.boxPk), this.box.privateKey);
+      try {
+        if (!m.boxPk) throw new CryptoError('BAD_FORMAT', 'no box key');
+        ct = s.crypto_box_easy(plaintext, nonce, fromB64(s, m.boxPk), this.box.privateKey);
+      } catch {
+        // Unusable key (malformed or low-order point): this member gets no key, everyone else does.
+        skipped.push(m.memberId);
+        continue;
+      }
       signals.push({
         to: m.memberId,
         payload: toB64(s, concat(Uint8Array.of(PROTOCOL_VERSION), nonce, ct)),
@@ -172,6 +195,7 @@ export class GroupChannel<C = unknown> {
     wipe(s, plaintext);
     this.installEpoch(epoch, key);
     this.lastRotatedHash = this.rosterHash;
+    this.skippedMembers = skipped;
     return signals;
   }
 

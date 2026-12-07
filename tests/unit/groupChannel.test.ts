@@ -220,8 +220,26 @@ describe('GroupChannel', () => {
     expect(() => lone.updateRoster([])).toThrow(CryptoError);
   });
 
-  it('rejects roster entries without public keys', () => {
-    const ch = new GroupChannel(s, ROOM, ids[0]!);
-    expect(() => ch.updateRoster([{ memberId: ids[0]!, order: 1 }])).toThrow(CryptoError);
+  it('tolerates malformed roster entries without breaking key distribution (audit H-1)', () => {
+    const leader = new GroupChannel(s, ROOM, ids[0]!);
+    const bob = new GroupChannel(s, ROOM, ids[1]!);
+    const lowOrder = toB64(s, new Uint8Array(32)); // identity point: crypto_box must fail
+    const nonCanonical = 'A'.repeat(42) + 'B'; // spare bits set: fromB64 rejects it
+    const roster: RosterEntry[] = [
+      { memberId: ids[0]!, order: 1, boxPk: leader.boxPublicKey, signPk: leader.signPublicKey },
+      { memberId: ids[2]!, order: 2, boxPk: lowOrder, signPk: nonCanonical },
+      { memberId: ids[3]!, order: 3 },
+      { memberId: ids[1]!, order: 4, boxPk: bob.boxPublicKey, signPk: bob.signPublicKey },
+    ];
+    let signals: KeySignal[] = [];
+    expect(() => (signals = leader.updateRoster(roster))).not.toThrow();
+    expect(() => bob.updateRoster(roster)).not.toThrow();
+    // Only the one member with a usable key gets a key update; the others are reported.
+    expect(signals.map((x) => x.to)).toEqual([ids[1]]);
+    expect(leader.membersWithoutKey).toEqual([ids[2], ids[3]]);
+    bob.handleSignal(ids[0]!, signals[0]!.payload);
+    expect(bob.ready).toBe(true);
+    const text = bob.decrypt(ids[0]!, leader.encryptText('still works', 2000), undefined);
+    expect(text).toEqual({ status: 'ok', text: 'still works' });
   });
 });

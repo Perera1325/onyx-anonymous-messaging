@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { FakeClock } from '../../src/server/clock.js';
 import { loadConfig } from '../../src/server/config.js';
@@ -8,7 +9,11 @@ import { CapacityError, SessionService } from '../../src/server/services/session
 import { createHash } from 'node:crypto';
 
 const cfg = loadConfig({ LOG_LEVEL: 'silent' });
-const PK = 'A'.repeat(43);
+// A real, usable X25519 public key: the service rejects malformed and low-order keys.
+const PK = generateKeyPairSync('x25519')
+  .publicKey.export({ format: 'der', type: 'spki' })
+  .subarray(12)
+  .toString('base64url');
 const verifierOf = (token: Buffer): string =>
   createHash('blake2b512').update(token).digest('base64url');
 
@@ -290,5 +295,33 @@ describe('configuration', () => {
     expect(
       loadConfig({ ALLOWED_ORIGINS: 'https://a.example, http://b.onion' }).allowedOrigins,
     ).toEqual(['https://a.example', 'http://b.onion']);
+  });
+
+  it('never reuses a member id inside a room, so nobody can impersonate a departed member (audit M-1)', () => {
+    const { rooms, sessions } = setup();
+    const a = sessions.create().session;
+    const b = sessions.create().session;
+    const c = sessions.create().session;
+    const id = rooms.createPublic(a, 'x', true, 'AAAAAAAAAAA', PK, PK).roomId;
+    rooms.joinPublic(b, id, 'BBBBBBBBBBB', PK, PK);
+    rooms.leave(b, id);
+    expect(() => rooms.joinPublic(c, id, 'BBBBBBBBBBB', PK, PK)).toThrow(RoomError);
+    expect(() => rooms.joinPublic(b, id, 'BBBBBBBBBBB', PK, PK)).toThrow(RoomError);
+    rooms.joinPublic(c, id, 'CCCCCCCCCCC', PK, PK); // a fresh id is fine
+  });
+
+  it('rejects unusable public keys: identity point and other low-order points (audit H-1)', () => {
+    const { rooms, sessions } = setup();
+    const a = sessions.create().session;
+    const zero = 'A'.repeat(43);
+    expect(() => rooms.createPublic(a, 'x', true, 'AAAAAAAAAAA', zero, PK)).toThrow(RoomError);
+    const id = rooms.createPublic(a, 'x', true, 'AAAAAAAAAAA', PK, PK).roomId;
+    const b = sessions.create().session;
+    const one = Buffer.alloc(32);
+    one[0] = 1; // order-1 point
+    expect(() => rooms.joinPublic(b, id, 'BBBBBBBBBBB', one.toString('base64url'), PK)).toThrow(
+      RoomError,
+    );
+    expect(rooms.summaryFor(b)).toEqual([]);
   });
 });

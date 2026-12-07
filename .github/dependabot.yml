@@ -5,6 +5,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Wait before adopting brand-new releases: gives the ecosystem time to catch a malicious publish.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     # Tooling pinned by compatibility: typescript-eslint supports TypeScript < 6.1 and ESLint 9;
     # @types/node must match the supported runtime. Review these majors manually.
@@ -30,6 +33,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Wait before adopting brand-new releases: gives the ecosystem time to catch a malicious publish.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ['*']
@@ -39,4 +45,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Wait before adopting brand-new releases: gives the ecosystem time to catch a malicious publish.
+    cooldown:
+      default-days: 7
     labels: [dependencies, docker]

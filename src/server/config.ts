@@ -36,6 +36,10 @@ const schema = z.object({
   JOIN_PER_MIN: z.coerce.number().positive().default(20),
   SESSION_START_BURST: posInt(30),
   SESSION_START_PER_SEC: z.coerce.number().positive().default(5),
+  // Resuming has its own budget so a flood of new sessions cannot lock out reconnecting users.
+  SESSION_RESUME_BURST: posInt(60),
+  SESSION_RESUME_PER_SEC: z.coerce.number().positive().default(20),
+  MAX_CONNECTIONS: posInt(2000),
   EVENT_BURST: posInt(60),
   EVENT_PER_SEC: z.coerce.number().positive().default(30),
 });
@@ -58,6 +62,7 @@ export interface Config {
   publicRoomCapacity: number;
   maxRooms: number;
   maxSessions: number;
+  maxConnections: number;
   maxMessagesPerRoom: number;
   maxTotalMessages: number;
   maxFailedJoins: number;
@@ -66,6 +71,7 @@ export interface Config {
     roomCreate: Bucket;
     join: Bucket;
     sessionStart: Bucket;
+    sessionResume: Bucket;
     event: Bucket;
   };
 }
@@ -114,6 +120,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     publicRoomCapacity: e.PUBLIC_ROOM_CAPACITY,
     maxRooms: e.MAX_ROOMS,
     maxSessions: e.MAX_SESSIONS,
+    maxConnections: e.MAX_CONNECTIONS,
     maxMessagesPerRoom: e.MAX_MESSAGES_PER_ROOM,
     maxTotalMessages: e.MAX_TOTAL_MESSAGES,
     maxFailedJoins: e.MAX_FAILED_JOINS,
@@ -122,6 +129,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       roomCreate: { burst: e.ROOM_CREATE_BURST, refillPerSec: e.ROOM_CREATE_PER_MIN / 60 },
       join: { burst: e.JOIN_BURST, refillPerSec: e.JOIN_PER_MIN / 60 },
       sessionStart: { burst: e.SESSION_START_BURST, refillPerSec: e.SESSION_START_PER_SEC },
+      sessionResume: { burst: e.SESSION_RESUME_BURST, refillPerSec: e.SESSION_RESUME_PER_SEC },
       event: { burst: e.EVENT_BURST, refillPerSec: e.EVENT_PER_SEC },
     },
   };

@@ -38,6 +38,8 @@ export function createOnyxServer(cfg: Config, deps: Deps = {}): OnyxServer {
   const log = deps.log ?? silentLogger;
   const app = createApp(cfg, deps.publicDir ?? resolvePublicDir());
   const http = createServer(app);
+  // Bound open connections (every one costs memory/fds even before it authenticates).
+  http.maxConnections = cfg.maxConnections;
 
   const io: OnyxIo = new IoServer(http, {
     serveClient: false,

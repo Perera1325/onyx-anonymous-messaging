@@ -37,6 +37,7 @@ export interface Services {
     roomCreate: RateLimiter;
     join: RateLimiter;
     sessionStart: RateLimiter;
+    sessionResume: RateLimiter;
     event: RateLimiter;
   };
 }
@@ -50,6 +51,7 @@ export function createLimiters(cfg: Config, clock: Clock): Services['limiters'] 
     roomCreate: new RateLimiter(cfg.limits.roomCreate, clock),
     join: new RateLimiter(cfg.limits.join, clock),
     sessionStart: new RateLimiter(cfg.limits.sessionStart, clock),
+    sessionResume: new RateLimiter(cfg.limits.sessionResume, clock),
     event: new RateLimiter(cfg.limits.event, clock),
   };
 }
@@ -217,7 +219,7 @@ export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services
 
   on('session:resume', { schema: schemas.resume, auth: false, limit: null }, (_s, req) => {
     if (data.sid) throw new RoomError('FORBIDDEN');
-    takeGlobal(svc.limiters.sessionStart, 'global');
+    takeGlobal(svc.limiters.sessionResume, 'global');
     const session = svc.sessions.resolve(req.token);
     if (!session) throw new RoomError('FORBIDDEN');
     if (session.socketId && session.socketId !== socket.id) {

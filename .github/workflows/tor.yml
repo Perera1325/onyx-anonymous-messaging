@@ -1,0 +1,90 @@
+name: Tor onion service
+
+# Real end-to-end check of the Tor deployment path on a GitHub-hosted runner: installs the distribution's
+# tor package, applies deployment/tor/setup-onion-service.sh, publishes a REAL v3 onion service pointing at
+# ONYX's Unix socket, and runs the browser tests through Tor (SOCKS). The service is created on an ephemeral
+# runner and destroyed with it; no key material is printed or uploaded. It depends on the public Tor
+# network, so it is manual / weekly / feature-branch only and is NOT a required check.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/**']
+  schedule:
+    - cron: '23 5 * * 3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tor-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  onion:
+    name: v3 onion service end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+
+      - name: Install tor and apply the repository's setup script
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tor curl
+          tor --version | head -1
+          sudo systemctl stop tor@default tor 2>/dev/null || true
+          sudo useradd --system --home /opt/onyx --shell /usr/sbin/nologin onyx
+          sudo install -d -m 0750 -o onyx -g debian-tor /run/onyx
+          sudo deployment/tor/setup-onion-service.sh            # dry run first: must change nothing
+          sudo deployment/tor/setup-onion-service.sh --apply
+          sudo tor --verify-config
+          sudo systemctl restart tor@default || sudo systemctl restart tor
+          HOST="$(sudo cat /var/lib/tor/onyx/hostname)"
+          echo "$HOST" | grep -Eq '^[a-z2-7]{56}\.onion$'
+          echo "ONION_HOST=$HOST" >> "$GITHUB_ENV"
+
+      - name: Start ONYX on the Unix socket Tor forwards to
+        run: |
+          sudo install -d -m 0755 -o onyx /opt/onyx
+          sudo cp -r dist package.json package-lock.json node_modules /opt/onyx/
+          sudo chown -R onyx /opt/onyx
+          sudo -u onyx -g debian-tor env NODE_ENV=production LOG_LEVEL=warn \
+            UNIX_SOCKET_PATH=/run/onyx/onyx.sock ALLOWED_ORIGINS="http://${ONION_HOST}" \
+            nohup node /opt/onyx/dist/server/main.js > /tmp/onyx.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS --unix-socket /run/onyx/onyx.sock http://localhost/healthz && break
+            sleep 1
+          done
+          ls -l /run/onyx/onyx.sock
+
+      - name: Wait for the onion service to be reachable through Tor
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 30 --socks5-hostname 127.0.0.1:9050 "http://${ONION_HOST}/healthz"; then
+              echo; echo "reachable after attempt $i"; exit 0
+            fi
+            sleep 5
+          done
+          echo "onion service never became reachable"; sudo journalctl -u tor@default --no-pager | tail -30; exit 1
+
+      - name: Operator health check (includes the end-to-end onion check)
+        run: sudo TOR_SOCKS=127.0.0.1:9050 ONYX_APP_SOCKET=/run/onyx/onyx.sock deployment/tor/health-check.sh
+
+      - name: Browser tests through Tor
+        env:
+          E2E_BASE_URL: http://${{ env.ONION_HOST }}
+          E2E_SOCKS: 127.0.0.1:9050
+        run: npx playwright test
+
+      - name: Server log (warnings only, never message content)
+        if: always()
+        run: tail -n 30 /tmp/onyx.log || true

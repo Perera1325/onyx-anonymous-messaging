@@ -55,14 +55,16 @@ describe('PrivateChannel', () => {
     const { alice, bob } = establish();
     expect(alice.verificationCode).toBe(bob.verificationCode);
     expect(alice.verificationCode).toMatch(/^([0-9a-f]{4} ){4}[0-9a-f]{4}$/);
-    expect(bob.decrypt(A, alice.encryptConfirm())).toEqual({ kind: 'confirm' });
+    expect(bob.decrypt(A, alice.encryptConfirm())).toEqual({ kind: 'confirm', missed: 0 });
     expect(bob.decrypt(A, alice.encryptText('hello 👋', 2000))).toEqual({
       kind: 'text',
       text: 'hello 👋',
+      missed: 0,
     });
     expect(alice.decrypt(B, bob.encryptText('hi back', 2000))).toEqual({
       kind: 'text',
       text: 'hi back',
+      missed: 0,
     });
   });
 
@@ -141,7 +143,7 @@ describe('PrivateChannel', () => {
       copy[i] = (copy[i] ?? 0) ^ 0x01;
       expect(() => bob.decrypt(A, toB64(s, copy))).toThrow(CryptoError);
     }
-    expect(bob.decrypt(A, env)).toEqual({ kind: 'text', text: 'secret' });
+    expect(bob.decrypt(A, env)).toEqual({ kind: 'text', text: 'secret', missed: 0 });
   });
 
   it('rejects replayed and reordered envelopes', () => {
@@ -202,5 +204,14 @@ describe('PrivateChannel', () => {
     const env = alice.encryptText('PLAINTEXT-MARKER-1234', 2000);
     expect(env).not.toContain('PLAINTEXT');
     expect(new TextDecoder().decode(fromB64(s, env))).not.toContain('PLAINTEXT-MARKER');
+  });
+
+  it('reports messages the relay dropped (gap in the sequence) without failing', () => {
+    const { alice, bob } = establish();
+    bob.decrypt(A, alice.encryptConfirm());
+    alice.encryptText('dropped one', 2000);
+    alice.encryptText('dropped two', 2000);
+    const out = bob.decrypt(A, alice.encryptText('arrives', 2000));
+    expect(out).toEqual({ kind: 'text', text: 'arrives', missed: 2 });
   });
 });

@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { io as connect } from 'socket.io-client';
@@ -550,6 +551,93 @@ describe('Unix socket listener', () => {
     } finally {
       client.close();
       await server.close();
+    }
+  });
+});
+
+describe('audit regressions', () => {
+  const goodKey = (): string =>
+    generateKeyPairSync('x25519')
+      .publicKey.export({ format: 'der', type: 'spki' })
+      .subarray(12)
+      .toString('base64url');
+
+  it('rejects poisoned public keys on the wire and the room keeps working (audit H-1)', async () => {
+    const host = await mk();
+    const { roomId } = await host.client.createPublicRoom('Poison test');
+    const attacker = await mk({ start: true });
+    const base = { roomId, memberId: 'EEEEEEEEEEE' };
+    const nonCanonical = 'A'.repeat(42) + 'B';
+    expect(
+      await emit(attacker, 'room:joinPublic', { ...base, boxPk: goodKey(), signPk: nonCanonical }),
+    ).toMatchObject({ ok: false, code: 'INVALID_PAYLOAD' });
+    expect(
+      await emit(attacker, 'room:joinPublic', {
+        ...base,
+        boxPk: 'A'.repeat(43),
+        signPk: goodKey(),
+      }),
+    ).toMatchObject({ ok: false, code: 'INVALID_PAYLOAD' });
+    const bob = await mk();
+    await bob.client.joinPublicRoom(roomId, 'Poison test');
+    await until(
+      () =>
+        host.client.snapshot(roomId)?.secure === true &&
+        bob.client.snapshot(roomId)?.secure === true,
+      4000,
+      'both secure',
+    );
+    await bob.client.send(roomId, 'ok');
+    await until(() => host.messages.length === 1, 3000, 'delivery');
+    expect(host.messages[0]).toMatchObject({ text: 'ok' });
+  });
+
+  it('keeps reconnecting users working while new sessions are being flooded (audit M-2)', async () => {
+    const t = await startTestServer({ SESSION_START_BURST: '1', SESSION_START_PER_SEC: '0.001' });
+    const open = (): ReturnType<typeof connect> =>
+      connect(t.url, { transports: ['websocket'], forceNew: true, reconnection: false });
+    const ack = <T>(sock: ReturnType<typeof connect>, ev: string, p?: unknown): Promise<T> =>
+      new Promise((resolve) =>
+        p === undefined ? sock.emit(ev, resolve) : sock.emit(ev, p, resolve),
+      );
+    const socks: ReturnType<typeof connect>[] = [];
+    try {
+      const a = open();
+      socks.push(a);
+      const started = await ack<any>(a, 'session:start');
+      expect(started.ok).toBe(true);
+      const b = open();
+      socks.push(b);
+      expect(await ack<any>(b, 'session:start')).toMatchObject({ ok: false, code: 'RATE_LIMITED' });
+      a.disconnect();
+      const c = open();
+      socks.push(c);
+      expect(await ack<any>(c, 'session:resume', { token: started.token })).toMatchObject({
+        ok: true,
+      });
+    } finally {
+      for (const x of socks) x.close();
+      await t.close();
+    }
+  });
+
+  it('bounds the number of simultaneous connections (audit M-3)', async () => {
+    const t = await startTestServer({ MAX_CONNECTIONS: '3' });
+    const socks: WebSocket[] = [];
+    try {
+      const wsUrl = t.url.replace('http', 'ws') + '/socket.io/?EIO=4&transport=websocket';
+      let refused = 0;
+      for (let i = 0; i < 8; i++) {
+        const ws = new WebSocket(wsUrl);
+        socks.push(ws);
+        ws.on('error', () => refused++);
+        ws.on('close', () => undefined);
+      }
+      await until(() => refused >= 1, 4000, 'some connections refused');
+      expect(socks.filter((w) => w.readyState === WebSocket.OPEN).length).toBeLessThanOrEqual(3);
+    } finally {
+      for (const w of socks) w.terminate();
+      await t.close();
     }
   });
 });

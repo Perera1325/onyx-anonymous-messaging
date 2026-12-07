@@ -35,7 +35,13 @@ const KEY_LABEL = utf8('onyx/v1/priv-key');
 const CODE_LABEL = utf8('onyx/v1/priv-code');
 const HANDSHAKE_LEN = 2 + 32 + 32;
 
-export type PrivateMessage = { kind: 'text'; text: string } | { kind: 'confirm' };
+/**
+ * `missed` counts messages the peer sent that never reached us (a gap in the strictly increasing
+ * sequence). The relay can drop messages undetectably otherwise; a gap can also be legitimate
+ * (messages expired while this client was offline), so it is reported, not treated as fatal.
+ */
+export type PrivateMessage =
+  { kind: 'text'; text: string; missed: number } | { kind: 'confirm'; missed: number };
 
 export interface PrivateChannelParams {
   roomId: string;
@@ -163,9 +169,10 @@ export class PrivateChannel {
     if (parsed.header.seq <= this.lastRecvSeq)
       throw new CryptoError('REPLAY', 'replayed or reordered');
     const { kind, payload } = open(this.s, parsed, this.p.roomId, from, this.recvKey);
+    const missed = parsed.header.seq - (this.lastRecvSeq + 1);
     this.lastRecvSeq = parsed.header.seq; // advance only after authentication succeeded
-    if (kind === KIND_CONFIRM) return { kind: 'confirm' };
-    if (kind === KIND_TEXT) return { kind: 'text', text: decodeText(payload) };
+    if (kind === KIND_CONFIRM) return { kind: 'confirm', missed };
+    if (kind === KIND_TEXT) return { kind: 'text', text: decodeText(payload), missed };
     throw new CryptoError('BAD_FORMAT', 'unknown frame kind');
   }
 

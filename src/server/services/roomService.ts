@@ -9,6 +9,7 @@ import type {
 } from '../../shared/protocol.js';
 import type { Clock } from '../clock.js';
 import type { Config } from '../config.js';
+import { isUsableX25519Key } from './keyCheck.js';
 import type { Session } from './sessionService.js';
 
 export class RoomError extends Error {
@@ -58,6 +59,8 @@ interface Room {
   /** Private rooms only: BLAKE2b-512 of the join token. Zeroed on deletion. */
   verifier?: Buffer;
   members: Map<string, Member>; // keyed by session id
+  /** Every member id ever used in this room: ids are never reused, so nobody can impersonate a departed member. */
+  usedMemberIds: Set<string>;
   messages: StoredMessage[];
 }
 
@@ -82,6 +85,9 @@ export interface RoomView {
 export interface JoinResult {
   expiresAt: number;
 }
+
+/** Bounds per-room id bookkeeping; a room that has seen this many members stops admitting new ones. */
+const MAX_MEMBER_IDS_PER_ROOM = 256;
 
 const blake2b512 = (data: Buffer): Buffer => createHash('blake2b512').update(data).digest();
 
@@ -394,6 +400,7 @@ export class RoomService {
       nextMessageId: 1,
       failedJoins: 0,
       members: new Map(),
+      usedMemberIds: new Set(),
       messages: [],
     };
   }
@@ -405,9 +412,13 @@ export class RoomService {
     boxPk?: string,
     signPk?: string,
   ): void {
-    for (const m of room.members.values()) {
-      if (m.memberId === memberId) throw new RoomError('INVALID_PAYLOAD', 'member id in use');
+    if (room.usedMemberIds.has(memberId))
+      throw new RoomError('INVALID_PAYLOAD', 'member id in use');
+    if (room.usedMemberIds.size >= MAX_MEMBER_IDS_PER_ROOM) throw new RoomError('ROOM_FULL');
+    if (boxPk !== undefined && !isUsableX25519Key(boxPk)) {
+      throw new RoomError('INVALID_PAYLOAD', 'unusable public key');
     }
+    room.usedMemberIds.add(memberId);
     room.members.set(session.id, {
       sessionId: session.id,
       memberId,

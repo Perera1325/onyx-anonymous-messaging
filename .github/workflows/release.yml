@@ -20,7 +20,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          # No dependency cache in the release job: release artifacts must not depend on a cache
+          # that other workflow runs can write to (cache poisoning).
+          package-manager-cache: false
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck

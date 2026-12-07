@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 
+// Over Tor, circuits and rendezvous take far longer than on loopback.
+const t = (ms: number): number => (process.env['E2E_BASE_URL'] ? ms * 10 : ms);
+
 async function open(
   browser: Browser,
   path = '/',
@@ -15,7 +18,7 @@ async function open(
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('request', (r) => urls.push(r.url()));
   await page.goto(path);
-  await expect(page.locator('#conn')).toHaveText('Connected', { timeout: 15_000 });
+  await expect(page.locator('#conn')).toHaveText('Connected', { timeout: t(15_000) });
   return { ctx, page, errors, urls };
 }
 
@@ -37,7 +40,7 @@ test('private chat end to end: fragment removed from the URL, text rendered iner
   await a.page.click('#create-private');
   // The link is produced asynchronously (key derivation + server round trip): wait for it.
   await expect(a.page.locator('#invite-link')).toHaveValue(/#join=[A-Za-z0-9_-]{43}$/, {
-    timeout: 15_000,
+    timeout: t(15_000),
   });
   const link = await a.page.inputValue('#invite-link');
   expect(link).toMatch(/#join=[A-Za-z0-9_-]{43}$/);
@@ -49,17 +52,17 @@ test('private chat end to end: fragment removed from the URL, text rendered iner
   await b.page.click('#accept-invite');
 
   await expect(a.page.locator('#room-status')).toContainText('Secure channel established', {
-    timeout: 15_000,
+    timeout: t(15_000),
   });
   await expect(b.page.locator('#room-status')).toContainText('Secure channel established', {
-    timeout: 15_000,
+    timeout: t(15_000),
   });
   expect(await a.page.textContent('#verification')).toBe(await b.page.textContent('#verification'));
 
   const payload = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>';
   await a.page.fill('#text-input', payload);
   await a.page.press('#text-input', 'Enter');
-  await expect(b.page.locator('#log li .body')).toHaveText(payload, { timeout: 15_000 });
+  await expect(b.page.locator('#log li .body')).toHaveText(payload, { timeout: t(15_000) });
   expect(
     await b.page.evaluate(() => (window as unknown as { __xss?: number }).__xss),
   ).toBeUndefined();
@@ -67,7 +70,7 @@ test('private chat end to end: fragment removed from the URL, text rendered iner
 
   await b.page.fill('#text-input', 'reply ✓');
   await b.page.click('#send');
-  await expect(a.page.locator('#log li.other .body')).toHaveText('reply ✓', { timeout: 15_000 });
+  await expect(a.page.locator('#log li.other .body')).toHaveText('reply ✓', { timeout: t(15_000) });
 
   for (const side of [a, b]) {
     expect(side.errors).toEqual([]);
@@ -84,25 +87,25 @@ test('public room: create, list, join and exchange an encrypted message', async 
   await a.page.fill('#title-input', title);
   await a.page.click('#create-public-form button[type=submit]');
   await expect(a.page.locator('#room-status')).toContainText('Group key active', {
-    timeout: 15_000,
+    timeout: t(15_000),
   });
 
   const b = await open(browser);
   await b.page.click('#refresh-public');
   const row = b.page.locator('#public-list li', { hasText: title });
-  await expect(row).toBeVisible();
+  await expect(row).toBeVisible({ timeout: t(15_000) });
   await row.locator('button').click();
   await expect(b.page.locator('#room-status')).toContainText('Group key active', {
-    timeout: 15_000,
+    timeout: t(15_000),
   });
-  await expect(a.page.locator('#member-count')).toHaveText('2', { timeout: 15_000 });
+  await expect(a.page.locator('#member-count')).toHaveText('2', { timeout: t(15_000) });
 
   await b.page.fill('#text-input', 'hello public');
   await b.page.press('#text-input', 'Enter');
-  await expect(a.page.locator('#log li .body')).toHaveText('hello public', { timeout: 15_000 });
+  await expect(a.page.locator('#log li .body')).toHaveText('hello public', { timeout: t(15_000) });
 
   await a.page.click('#leave');
-  await expect(a.page.locator('#start')).toBeVisible();
+  await expect(a.page.locator('#start')).toBeVisible({ timeout: t(15_000) });
   await a.ctx.close();
   await b.ctx.close();
 });

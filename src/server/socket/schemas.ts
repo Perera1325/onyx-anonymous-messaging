@@ -8,6 +8,7 @@ import {
   TITLE_MAX_CHARS,
   TOKEN_PATTERN,
 } from '../../shared/constants.js';
+import { isCanonicalB64 } from '../services/keyCheck.js';
 import type {
   CreatePrivateReq,
   CreatePublicReq,
@@ -26,7 +27,13 @@ import type {
  */
 const roomId = z.string().regex(ROOM_ID_PATTERN);
 const memberId = z.string().regex(MEMBER_ID_PATTERN);
-const b64Of = (chars: number) => z.string().length(chars).regex(B64URL_PATTERN);
+const b64Of = (chars: number) =>
+  z
+    .string()
+    .length(chars)
+    .regex(B64URL_PATTERN)
+    // Reject non-canonical encodings (spare bits set): one valid string per value.
+    .refine((v) => isCanonicalB64(v, Math.floor((chars * 6) / 8)));
 const publicKey = b64Of(43); // 32 bytes
 
 export const schemas = {

@@ -465,6 +465,13 @@ export class OnyxClient {
     for (const sig of g.updateRoster(room.roster)) {
       this.fire('room:signal', { roomId: room.roomId, to: sig.to, payload: sig.payload });
     }
+    if (g.isLeader && g.membersWithoutKey.length > 0) {
+      this.emit('notice', {
+        roomId: room.roomId,
+        level: 'error',
+        text: `${g.membersWithoutKey.length} member(s) have an unusable key and receive no messages.`,
+      });
+    }
     this.drainGroup(room);
   }
 
@@ -499,6 +506,13 @@ export class OnyxClient {
     try {
       if (room.priv) {
         const out = room.priv.channel.decrypt(m.from, m.envelope);
+        if (out.missed > 0) {
+          this.emit('notice', {
+            roomId: room.roomId,
+            level: 'error',
+            text: `${out.missed} message(s) from your peer did not arrive (dropped by the relay or expired).`,
+          });
+        }
         if (out.kind === 'confirm') {
           room.priv.confirmed = true;
           this.emit('room', this.toSnapshot(room));
