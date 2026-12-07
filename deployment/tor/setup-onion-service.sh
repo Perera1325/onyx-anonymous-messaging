@@ -54,6 +54,9 @@ case "$TARGET" in
   *) die "ONYX_TARGET must be a unix:/path socket or a loopback host:port (never a public address)" ;;
 esac
 
+APPARMOR_PROFILE=/etc/apparmor.d/system_tor
+APPARMOR_LOCAL=/etc/apparmor.d/local/system_tor
+
 BLOCK="$MARK_BEGIN
 HiddenServiceDir ${HS_DIR}/
 HiddenServiceVersion 3
@@ -66,6 +69,11 @@ if [ "$APPLY" -ne 1 ]; then
   say "  2. create ${HS_DIR} owned by ${TOR_USER}, mode 0700"
   say "  3. back up ${TORRC} and append this block (if not already present):"
   echo "$BLOCK" | sed 's/^/       /'
+  case "$TARGET" in
+    unix:/*)
+      say "  3b. if the AppArmor profile ${APPARMOR_PROFILE} exists, allow Tor to connect to ${TARGET#unix:} via ${APPARMOR_LOCAL}"
+      say "      (Debian/Ubuntu confine tor; without this the onion service starts but every stream fails)" ;;
+  esac
   say "  4. run 'tor --verify-config', reload Tor, and print the generated .onion hostname"
   exit 0
 fi
@@ -87,6 +95,22 @@ else
   say "backed up torrc to $backup"
   printf '\n%s\n' "$BLOCK" >> "$TORRC"
 fi
+
+case "$TARGET" in
+  unix:/*)
+    if [ -f "$APPARMOR_PROFILE" ] && command -v apparmor_parser > /dev/null 2>&1; then
+      sock="${TARGET#unix:}"
+      rule="${sock} rw,"
+      if grep -qF "$rule" "$APPARMOR_LOCAL" 2> /dev/null; then
+        say "AppArmor local override already allows ${sock}"
+      else
+        say "allowing Tor to connect to ${sock} in the AppArmor profile (${APPARMOR_LOCAL})"
+        install -d -m 0755 "$(dirname "$APPARMOR_LOCAL")"
+        printf '# ONYX: let Tor reach the ONYX unix socket\n%s\n' "$rule" >> "$APPARMOR_LOCAL"
+        apparmor_parser -r "$APPARMOR_PROFILE" || die "could not reload the AppArmor profile"
+      fi
+    fi ;;
+esac
 
 say "verifying configuration"
 # Tor refuses to validate a config as root when HiddenServiceDir belongs to the Tor user, so verify as that user.
