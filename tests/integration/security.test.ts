@@ -491,7 +491,7 @@ describe('expiry, reconnect and cleanup over the wire', () => {
 });
 
 describe('Unix socket listener', () => {
-  it('serves HTTP over a Unix socket with restrictive permissions (WebSocket-over-socket is only exercised in a real Tor deployment)', async () => {
+  it('serves HTTP over a Unix socket with restrictive permissions', async () => {
     const { mkdtempSync, statSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const http = await import('node:http');
@@ -517,6 +517,38 @@ describe('Unix socket listener', () => {
       });
       expect(JSON.parse(body)).toEqual({ status: 'ok' });
     } finally {
+      await server.close();
+    }
+  });
+
+  it('carries the Socket.IO WebSocket protocol over a Unix socket (the Tor forwarding path)', async () => {
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const http = await import('node:http');
+    const { io } = await import('socket.io-client');
+    const dir = mkdtempSync(path.join(tmpdir(), 'onyx-sock-'));
+    const sock = path.join(dir, 'onyx.sock');
+    const { loadConfig } = await import('../../src/server/config.js');
+    const { createOnyxServer } = await import('../../src/server/server.js');
+    const server = createOnyxServer(loadConfig({ UNIX_SOCKET_PATH: sock, LOG_LEVEL: 'silent' }), {
+      autoSweep: false,
+      publicDir: dir,
+    });
+    await server.listen();
+    const client = io('http://onyx.invalid', {
+      transports: ['websocket'],
+      // socket.io-client types the agent loosely; the runtime accepts an http.Agent
+      agent: new http.Agent({ socketPath: sock } as object) as unknown as boolean,
+      reconnection: false,
+    });
+    try {
+      const ack = await new Promise<{ ok: boolean }>((resolve, reject) => {
+        client.on('connect_error', reject);
+        client.on('connect', () => client.emit('session:start', resolve));
+      });
+      expect(ack.ok).toBe(true);
+    } finally {
+      client.close();
       await server.close();
     }
   });

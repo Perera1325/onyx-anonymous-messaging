@@ -11,7 +11,7 @@ on:
       - public/**
       - .github/workflows/docker.yml
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   schedule:
     - cron: '41 5 * * 1'
 

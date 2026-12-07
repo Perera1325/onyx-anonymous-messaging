@@ -3,7 +3,7 @@
 Three distinct levels exist; do not conflate them.
 
 1. **Local testing** (author's sandbox, Node 22.23.5, Linux): results below were actually obtained.
-2. **CI verification**: workflows exist in `.github/workflows` but have **not run on GitHub yet**; no CI result is claimed.
+2. **CI verification**: first GitHub runs happened on 2026-12-07 (see "CI findings" below).
 3. **Production deployment**: not performed. Docker build, systemd and Tor are unverified (see below).
 
 ## Results obtained locally (2026-12-07)
@@ -31,12 +31,28 @@ Three distinct levels exist; do not conflate them.
   ciphertext-only relay, authorisation, validation, origin checks, rate limits, expiry, resume, shutdown.
 - `tests/e2e/chat.spec.ts`: strict CSP, no external requests, fragment removal, inert rendering, public room flow.
 
+## CI findings (first real GitHub runs, commit 37df61b)
+
+- `CI / Verify (Node 22)` and `Verify (Node 24)`: **passed** (typecheck, lint, format, unit, integration, coverage).
+- `CI / Browser smoke tests`: **failed**. Cause: a race in the e2e test (it read the invitation link before the
+  asynchronous key derivation finished); not an application defect. Fixed by waiting for the value; a second
+  test-isolation flaw (joining another parallel test's public room) was found by stress-running locally and
+  fixed with unique room titles. Local result after fixes: 24/24 passed with `--repeat-each=8 --workers=4`.
+  The fix still needs a green run on GitHub to be confirmed.
+- `Security` and `Docker` workflows only ran on Dependabot PRs (their triggers did not include feature
+  branches); there gitleaks, `npm audit` and CodeQL passed. **Dependency review failed with HTTP 403**: the
+  repository's dependency graph is not enabled (a repository setting, see branch-protection.md).
+  The `Docker` image build failed on Dependabot's ESLint 10 PR because of an `ERESOLVE` peer conflict in
+  that PR's own upgrade, so it says nothing about this branch. The Docker workflow now also runs on feature
+  branches so the image build is exercised on real runners.
+- Dependabot opened PRs for major bumps (ESLint 10, TypeScript 7, @types/node 26) that fail CI; majors for
+  these pinned tooling packages are now ignored in `dependabot.yml`. Those PRs are not closed automatically.
+
 ## Not verified
 
 - Docker image build and container runtime hardening (no Docker daemon available).
 - `tor --verify-config` (no `tor` binary; that test skips) and any real onion service or Tor Browser run.
-- GitHub Actions execution, CodeQL, Trivy, gitleaks results.
-- WebSocket over a Unix socket (HTTP over the socket is tested).
+- A green run of the full CI after the fixes, the Docker workflow (build, Trivy scan, container smoke test) and release workflow on this branch.
 - Cross-browser behaviour (Chrome only), mobile browsers, and performance or load behaviour.
 - Any independent security or cryptographic review.
 

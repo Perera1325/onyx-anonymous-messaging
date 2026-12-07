@@ -28,22 +28,22 @@ This file is updated at the end of each phase. See `docs/testing.md` for what ha
 
 ## Phases
 
-| #   | Phase                                                         | Status |
-| --- | ------------------------------------------------------------- | ------ |
-| 0   | Repository audit, threat model, this plan                     | done   |
-| 1   | Scaffolding, scripts, ESLint/Prettier/TypeScript/Vitest       | done   |
-| 2   | Minimal frontend and dev server                               | done   |
-| 3   | Session and room services                                     | done   |
-| 4   | Authenticated private messaging                               | done   |
-| 5   | Public rooms, membership, key rotation                        | done   |
-| 6   | E2EE integration and negative tests                           | done   |
-| 7   | Socket.IO authorization, validation, abuse controls           | done   |
-| 8   | RAM-only expiry and cleanup                                   | done   |
-| 9   | Security hardening (headers, CSP, origin, XSS tests)          | done   |
-| 10  | Docker and local deployment (static validation only)          | partly |
-| 11  | Tor v3 configuration and docs (real onion service untested)   | partly |
-| 12  | GitHub Actions, Dependabot, templates (not yet run on GitHub) | partly |
-| 13  | Full verification, documentation review, release readiness    | partly |
+| #   | Phase                                                                       | Status |
+| --- | --------------------------------------------------------------------------- | ------ |
+| 0   | Repository audit, threat model, this plan                                   | done   |
+| 1   | Scaffolding, scripts, ESLint/Prettier/TypeScript/Vitest                     | done   |
+| 2   | Minimal frontend and dev server                                             | done   |
+| 3   | Session and room services                                                   | done   |
+| 4   | Authenticated private messaging                                             | done   |
+| 5   | Public rooms, membership, key rotation                                      | done   |
+| 6   | E2EE integration and negative tests                                         | done   |
+| 7   | Socket.IO authorization, validation, abuse controls                         | done   |
+| 8   | RAM-only expiry and cleanup                                                 | done   |
+| 9   | Security hardening (headers, CSP, origin, XSS tests)                        | done   |
+| 10  | Docker and local deployment (static validation only)                        | partly |
+| 11  | Tor v3 configuration and docs (real onion service untested)                 | partly |
+| 12  | GitHub Actions, Dependabot, templates (first runs: Verify green, e2e fixed) | partly |
+| 13  | Full verification, documentation review, release readiness                  | partly |
 
 ## Explicit non-goals for the first version
 

@@ -10,3 +10,10 @@ claimed to be enabled**. A repository admin should configure on `main` (Settings
 - Enable secret scanning and push protection, Dependabot alerts and security updates, and private
   vulnerability reporting.
 - `.github/CODEOWNERS` currently lists only the repository owner; add real maintainers yourself.
+
+## Prerequisites discovered in the first CI run
+
+- Enable the **dependency graph** (Settings -> Advanced Security); until then the `Dependency review` job
+  fails with HTTP 403.
+- At the time of writing the repository had no `main` branch, so GitHub treated the feature branch as the
+  default and Dependabot opened PRs against it. Create `main`, make it the default, and then apply the rules above.

@@ -35,6 +35,10 @@ test('private chat end to end: fragment removed from the URL, text rendered iner
 }) => {
   const a = await open(browser);
   await a.page.click('#create-private');
+  // The link is produced asynchronously (key derivation + server round trip): wait for it.
+  await expect(a.page.locator('#invite-link')).toHaveValue(/#join=[A-Za-z0-9_-]{43}$/, {
+    timeout: 15_000,
+  });
   const link = await a.page.inputValue('#invite-link');
   expect(link).toMatch(/#join=[A-Za-z0-9_-]{43}$/);
 
@@ -74,8 +78,10 @@ test('private chat end to end: fragment removed from the URL, text rendered iner
 });
 
 test('public room: create, list, join and exchange an encrypted message', async ({ browser }) => {
+  // Unique title: parallel runs share one server and its public room list.
+  const title = `E2E room ${Math.random().toString(36).slice(2, 10)}`;
   const a = await open(browser);
-  await a.page.fill('#title-input', 'E2E room');
+  await a.page.fill('#title-input', title);
   await a.page.click('#create-public-form button[type=submit]');
   await expect(a.page.locator('#room-status')).toContainText('Group key active', {
     timeout: 15_000,
@@ -83,8 +89,9 @@ test('public room: create, list, join and exchange an encrypted message', async 
 
   const b = await open(browser);
   await b.page.click('#refresh-public');
-  await expect(b.page.locator('#public-list')).toContainText('E2E room');
-  await b.page.click('#public-list button');
+  const row = b.page.locator('#public-list li', { hasText: title });
+  await expect(row).toBeVisible();
+  await row.locator('button').click();
   await expect(b.page.locator('#room-status')).toContainText('Group key active', {
     timeout: 15_000,
   });
