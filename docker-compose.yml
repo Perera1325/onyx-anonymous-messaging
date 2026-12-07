@@ -1,0 +1,23 @@
+# Local development / evaluation. Binds to loopback only; nothing is published to the network.
+# Usage: docker compose up --build   then open http://127.0.0.1:3000
+services:
+  onyx:
+    build: .
+    image: onyx-anonymous-messaging:dev
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      LOG_LEVEL: info
+      HTTPS_ENABLED: 'false'
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m # no swap: keeps in-memory chat state out of swap
+    cpus: 1.0
+    pids_limit: 128
+    restart: unless-stopped
+    # Deliberately no volumes: message contents must never reach a disk.

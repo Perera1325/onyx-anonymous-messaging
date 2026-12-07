@@ -1,0 +1,24 @@
+## ONYX onion service: EXAMPLE configuration (no secrets, no addresses).
+## Merge into /etc/tor/torrc (or an included file) on the SERVER. Follow docs/tor-setup.md.
+## Only Tor v3 onion services are supported by modern Tor; there is no v2 option here.
+
+## Keep the private keys OUTSIDE this repository. Tor creates the directory contents on first start.
+## The directory must be owned by the Tor user (debian-tor on Ubuntu) with mode 0700.
+HiddenServiceDir /var/lib/tor/onyx/
+HiddenServiceVersion 3
+
+## Preferred: forward to the application's Unix socket (UNIX_SOCKET_PATH in .env / systemd unit).
+HiddenServicePort 80 unix:/run/onyx/onyx.sock
+## Alternative: loopback TCP. NEVER point this at a public interface or at the SSH/admin port.
+# HiddenServicePort 80 127.0.0.1:3000
+
+## Optional denial-of-service defences. Check that your installed Tor version supports them
+## (`tor --version`, `man tor`); unknown options make `tor --verify-config` fail.
+# HiddenServiceEnableIntroDoSDefense 1
+# HiddenServicePoWDefensesEnabled 1
+
+## This machine acts as a server only; no SOCKS client port or control port is needed for ONYX.
+# SocksPort 0
+
+## Do not enable logging of onion addresses to disk beyond Tor's defaults.
+# Log notice syslog

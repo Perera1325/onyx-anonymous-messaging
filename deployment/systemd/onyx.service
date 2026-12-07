@@ -1,0 +1,46 @@
+# Example unit for a native (non-Docker) deployment. Copy to /etc/systemd/system/onyx.service.
+# The application listens on a Unix socket that the local Tor daemon connects to.
+[Unit]
+Description=ONYX anonymous temporary messaging
+After=network.target
+
+[Service]
+Type=simple
+User=onyx
+# Group debian-tor makes the runtime directory and socket reachable by the Tor daemon only.
+Group=debian-tor
+WorkingDirectory=/opt/onyx
+ExecStart=/usr/bin/node /opt/onyx/dist/server/main.js
+Environment=NODE_ENV=production
+Environment=UNIX_SOCKET_PATH=/run/onyx/onyx.sock
+Environment=LOG_LEVEL=warn
+RuntimeDirectory=onyx
+RuntimeDirectoryMode=0750
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+# Keep chat state out of core dumps and swap-backed pages where possible.
+LimitCORE=0
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

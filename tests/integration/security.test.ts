@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { io as connect } from 'socket.io-client';
 import { WebSocket } from 'ws';
@@ -486,5 +487,37 @@ describe('expiry, reconnect and cleanup over the wire', () => {
     expect(ts.server.services.rooms.stats).toEqual({ rooms: 0, messages: 0 });
     expect(ts.server.services.sessions.size).toBe(0);
     ts = await startTestServer(); // for afterEach
+  });
+});
+
+describe('Unix socket listener', () => {
+  it('serves HTTP over a Unix socket with restrictive permissions (WebSocket-over-socket is only exercised in a real Tor deployment)', async () => {
+    const { mkdtempSync, statSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const http = await import('node:http');
+    const dir = mkdtempSync(path.join(tmpdir(), 'onyx-sock-'));
+    const sock = path.join(dir, 'onyx.sock');
+    const { loadConfig } = await import('../../src/server/config.js');
+    const { createOnyxServer } = await import('../../src/server/server.js');
+    const server = createOnyxServer(loadConfig({ UNIX_SOCKET_PATH: sock, LOG_LEVEL: 'silent' }), {
+      autoSweep: false,
+      publicDir: dir,
+    });
+    await server.listen();
+    try {
+      expect(statSync(sock).mode & 0o777).toBe(0o660);
+      const body = await new Promise<string>((resolve, reject) => {
+        http
+          .get({ socketPath: sock, path: '/healthz' }, (res) => {
+            let data = '';
+            res.on('data', (c) => (data += c));
+            res.on('end', () => resolve(data));
+          })
+          .on('error', reject);
+      });
+      expect(JSON.parse(body)).toEqual({ status: 'ok' });
+    } finally {
+      await server.close();
+    }
   });
 });

@@ -1,0 +1,35 @@
+# PRODUCTION EXAMPLE. Review every line before use; nothing here deploys itself.
+#
+# The container publishes to the host's loopback only. Put Tor (onion service) and/or a TLS reverse
+# proxy on the host in front of 127.0.0.1:3000. Do not publish port 3000 on a public interface.
+#
+#   docker compose -f docker-compose.prod.example.yml up -d
+services:
+  onyx:
+    image: onyx-anonymous-messaging:${ONYX_VERSION:?set ONYX_VERSION to a reviewed, locally built tag}
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      LOG_LEVEL: warn
+      # Set to 'true' only when users reach the app through HTTPS (enables HSTS). Leave 'false' for
+      # an onion-only deployment served over http://<name>.onion.
+      HTTPS_ENABLED: 'false'
+      # ALLOWED_ORIGINS: 'https://chat.example.org'   # only if the public origin differs from Host
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: '1m'
+        max-file: '2'
+    # No volumes. Disable core dumps and swap on the host as described in docs/deployment.md.
