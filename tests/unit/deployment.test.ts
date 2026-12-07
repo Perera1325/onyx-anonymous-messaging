@@ -118,6 +118,9 @@ describe('container and compose configuration', () => {
     const d = read('Dockerfile');
     expect((d.match(/^FROM /gm) ?? []).length).toBe(2);
     expect(d).toMatch(/^USER node$/m);
+    // the final USER directive must be unprivileged (root is only used for the OS update step)
+    expect([...d.matchAll(/^USER (\S+)$/gm)].at(-1)?.[1]).toBe('node');
+    expect(d).toMatch(/rm -rf[^\n]*\/usr\/local\/lib\/node_modules\/npm/);
     expect(d).toMatch(/^HEALTHCHECK /m);
     expect(d).not.toMatch(/COPY[^\n]*\.env/);
     expect(d).not.toMatch(/\bVOLUME\b/);
