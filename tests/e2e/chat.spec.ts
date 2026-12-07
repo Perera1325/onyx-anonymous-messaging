@@ -4,6 +4,14 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
 // Over Tor, circuits and rendezvous take far longer than on loopback.
 const t = (ms: number): number => (process.env['E2E_BASE_URL'] ? ms * 10 : ms);
 
+// The only host the page may talk to: the test server, or the onion service when E2E_BASE_URL is set.
+const ownHost = (): string => new URL(process.env['E2E_BASE_URL'] ?? 'http://127.0.0.1').hostname;
+
+// Chromium logs this notice for any plain-HTTP origin it does not treat as a secure context. That is
+// true of .onion in stock Chromium (Tor Browser treats onion as secure); it is not an application error.
+const BENIGN =
+  /Cross-Origin-Opener-Policy header has been ignored, because the URL's origin was untrustworthy/;
+
 async function open(
   browser: Browser,
   path = '/',
@@ -13,7 +21,7 @@ async function open(
   const errors: string[] = [];
   const urls: string[] = [];
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    if (m.type() === 'error' && !BENIGN.test(m.text())) errors.push(m.text());
   });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('request', (r) => urls.push(r.url()));
@@ -29,7 +37,7 @@ test('start screen loads under the strict CSP with no errors and no external req
   await expect(page.getByRole('heading', { name: 'ONYX' })).toBeVisible();
   await expect(page.locator('#start')).toBeVisible();
   expect(errors).toEqual([]);
-  for (const u of urls) expect(new URL(u).hostname).toBe('127.0.0.1');
+  for (const u of urls) expect(new URL(u).hostname).toBe(ownHost());
   await ctx.close();
 });
 
