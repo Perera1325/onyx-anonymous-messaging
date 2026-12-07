@@ -45,12 +45,18 @@ Three distinct levels exist; do not conflate them.
   The `Docker` image build failed on Dependabot's ESLint 10 PR because of an `ERESOLVE` peer conflict in
   that PR's own upgrade, so it says nothing about this branch. The Docker workflow now also runs on feature
   branches so the image build is exercised on real runners.
+- **After the fixes (commit bceb278)**: `CI` (Verify 22/24 and Browser smoke tests) **passed**, and the `Docker`
+  workflow **passed** on a GitHub runner: Compose validation, image build, non-root user check, smoke test with
+  the hardened runtime options (read-only filesystem, dropped capabilities, no-new-privileges), and the Trivy scan
+  (HIGH/CRITICAL with a fix). Its first run found fixable HIGH findings in Debian packages and npm's bundled
+  `tar`; the runtime image now applies OS updates and removes npm, which cleared the scan. This is CI
+  evidence on GitHub-hosted runners, not a production deployment.
 - Dependabot opened PRs for major bumps (ESLint 10, TypeScript 7, @types/node 26) that fail CI; majors for
   these pinned tooling packages are now ignored in `dependabot.yml`. Those PRs are not closed automatically.
 
 ## Not verified
 
-- Docker image build and container runtime hardening (no Docker daemon available).
+- Docker image build and hardened-runtime smoke test **on the author's machine** (no Docker daemon there); verified only on GitHub's runner, see CI findings.
 - `tor --verify-config` (no `tor` binary; that test skips) and any real onion service or Tor Browser run.
 - A green run of the full CI after the fixes, the Docker workflow (build, Trivy scan, container smoke test) and release workflow on this branch.
 - Cross-browser behaviour (Chrome only), mobile browsers, and performance or load behaviour.

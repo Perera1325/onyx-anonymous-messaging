@@ -49,7 +49,7 @@ daemon in the build sandbox); validated statically only (`docker compose config`
 Lockfile committed; `npm audit` gate; Dependabot for npm, Docker and Actions; CodeQL, dependency review,
 gitleaks, Trivy; Actions pinned to commit SHAs (resolved from official tags; contents **not audited** by the
 author, review before merging an update); CycloneDX SBOM from `npm sbom`; release workflow only creates a
-**draft** release. **Not verified:** none of these workflows has run on GitHub yet.
+**draft** release. `CI` and `Docker` have passed on GitHub; `Security` (CodeQL, gitleaks, `npm audit`) has run on Dependabot PRs; `Dependency review` needs the repository's dependency graph enabled; the release workflow has not run.
 
 ## Known weaknesses
 

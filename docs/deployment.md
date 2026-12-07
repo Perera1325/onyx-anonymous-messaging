@@ -2,8 +2,8 @@
 
 ONYX must **not** be deployed publicly without your explicit decision and configuration. Nothing in this
 repository deploys anything. Defaults bind to loopback only. **Status:** the steps below are documented but
-the Docker image build, systemd unit and Tor integration have **not been executed** by the author; follow
-[testing.md](testing.md) to verify each stage yourself before exposing anything.
+the Docker image build and hardened-runtime smoke test passed in GitHub Actions (CI, not a production
+run). The systemd unit and the Tor integration have **not been executed**; follow [testing.md](testing.md) to verify each stage yourself before exposing anything.
 
 ## 1. Host preparation
 
