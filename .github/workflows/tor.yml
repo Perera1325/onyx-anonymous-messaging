@@ -69,28 +69,37 @@ jobs:
           done
           sudo ls -l /run/onyx/onyx.sock
 
-      - name: Wait for the onion service to be reachable through Tor
+      - name: Start a separate Tor client and wait for the onion service to be reachable
         run: |
-          for i in $(seq 1 60); do
-            if curl -fsS --max-time 30 --socks5-hostname 127.0.0.1:9050 "http://${ONION_HOST}/healthz"; then
+          # A different tor instance acts as the user's Tor Browser would: it must find the service
+          # through the Tor network (a tor connecting to its own hidden service is not a valid test).
+          install -d -m 0700 /tmp/torclient
+          tor --RunAsDaemon 1 --DataDirectory /tmp/torclient --SocksPort 127.0.0.1:9150 \
+            --ControlPort 0 --Log "notice file /tmp/torclient/notice.log" --PidFile /tmp/torclient/pid
+          for i in $(seq 1 60); do grep -q "Bootstrapped 100%" /tmp/torclient/notice.log && break; sleep 2; done
+          grep "Bootstrapped 100%" /tmp/torclient/notice.log
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 60 --socks5-hostname 127.0.0.1:9150 "http://${ONION_HOST}/healthz"; then
               echo; echo "reachable after attempt $i"; exit 0
             fi
             sleep 5
           done
-          echo "onion service never became reachable"; sudo journalctl -u tor@default --no-pager | tail -30; exit 1
+          echo "onion service never became reachable"; exit 1
 
       - name: Operator health check (includes the end-to-end onion check)
-        run: sudo TOR_SOCKS=127.0.0.1:9050 ONYX_APP_SOCKET=/run/onyx/onyx.sock deployment/tor/health-check.sh
+        run: sudo TOR_SOCKS=127.0.0.1:9150 ONYX_APP_SOCKET=/run/onyx/onyx.sock deployment/tor/health-check.sh
 
       - name: Browser tests through Tor
         env:
           E2E_BASE_URL: http://${{ env.ONION_HOST }}
-          E2E_SOCKS: 127.0.0.1:9050
+          E2E_SOCKS: 127.0.0.1:9150
         run: npx playwright test
 
       - name: Server log (warnings only, never message content)
         if: always()
         run: tail -n 30 /tmp/onyx.log || true
-      - name: Tor log tail
+      - name: Tor logs on failure
         if: failure()
-        run: sudo journalctl -u tor@default --no-pager | tail -25 || true
+        run: |
+          sudo journalctl -u tor@default --no-pager | tail -25 || true
+          tail -n 15 /tmp/torclient/notice.log || true
