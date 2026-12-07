@@ -74,7 +74,7 @@ jobs:
           # A different tor instance acts as the user's Tor Browser would: it must find the service
           # through the Tor network (a tor connecting to its own hidden service is not a valid test).
           install -d -m 0700 /tmp/torclient
-          tor --RunAsDaemon 1 --DataDirectory /tmp/torclient --SocksPort 127.0.0.1:9150 \
+          tor -f /dev/null --defaults-torrc /dev/null --RunAsDaemon 1 --DataDirectory /tmp/torclient --SocksPort 127.0.0.1:9150 \
             --ControlPort 0 --Log "notice file /tmp/torclient/notice.log" --PidFile /tmp/torclient/pid
           for i in $(seq 1 60); do grep -q "Bootstrapped 100%" /tmp/torclient/notice.log && break; sleep 2; done
           grep "Bootstrapped 100%" /tmp/torclient/notice.log
