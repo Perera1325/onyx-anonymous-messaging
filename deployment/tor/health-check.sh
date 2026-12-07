@@ -39,7 +39,12 @@ fi
 # 3. Service directory permissions
 if [ -d "$HS_DIR" ]; then
   mode="$(stat -c '%a' "$HS_DIR")"
-  [ "$mode" = "700" ] && pass "$HS_DIR mode is 700" || fail "$HS_DIR mode is $mode (expected 700)"
+  # A setgid bit inherited from the parent directory (mode 2700) is harmless; group/other access is not.
+  if [ $(( 0$mode & 077 )) -eq 0 ] && [ $(( 0$mode & 0700 )) -eq 448 ]; then
+    pass "$HS_DIR is accessible by its owner only (mode $mode)"
+  else
+    fail "$HS_DIR mode is $mode (expected owner-only, 700)"
+  fi
 else
   fail "$HS_DIR does not exist"
 fi
