@@ -100,6 +100,21 @@ can insert a fake member into the roster and would then receive the next epoch k
 fingerprint among members is the mitigation. Members who join later do not receive earlier epochs (they
 cannot read earlier messages), which also means no history for newcomers.
 
+## Changes made by the post-implementation review
+
+See [security-audit.md](security-audit.md) for the findings behind each item.
+
+- **Public-key validation (H-1).** The server rejects any public key that is not the canonical unpadded
+  base64url encoding of 32 bytes, and any X25519 key that is a low-order point (a Diffie-Hellman with it must
+  yield a non-zero secret). Clients additionally tolerate malformed roster entries: such a member can neither
+  sign nor receive keys, but can no longer stop the roster, or key rotation, for everyone else. Leaders report
+  members they could not deliver a key to (`membersWithoutKey`).
+- **Member ids are never reused within a room (M-1)**, so a departed member's id cannot be taken over to
+  impersonate them in the same room.
+- **Gap reporting in private rooms (L-1).** `decrypt` returns `missed`, the number of peer messages absent from
+  the strictly increasing sequence; the client shows a notice. A gap can be a relay dropping messages or
+  messages that expired while offline, so it is a warning, not an error. Public rooms have no equivalent yet.
+
 ## Key lifecycle
 
 Keys live only in JavaScript memory of the open tab; nothing is written to `localStorage`,
