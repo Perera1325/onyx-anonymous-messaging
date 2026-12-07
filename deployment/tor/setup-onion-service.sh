@@ -89,7 +89,11 @@ else
 fi
 
 say "verifying configuration"
-tor --verify-config -f "$TORRC" > /dev/null || die "tor --verify-config failed; restore the backup and review $TORRC"
+if ! verify_out="$(tor --verify-config -f "$TORRC" 2>&1)"; then
+  # Tor's configuration messages never contain key material; show them so the operator can fix the cause.
+  echo "$verify_out" | sed 's/^/  tor: /' >&2
+  die "tor --verify-config failed; restore the backup (${backup:-none}) and review $TORRC"
+fi
 
 say "reloading tor"
 if command -v systemctl > /dev/null 2>&1; then
