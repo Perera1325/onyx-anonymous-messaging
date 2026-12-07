@@ -57,14 +57,17 @@ jobs:
           sudo install -d -m 0755 -o onyx /opt/onyx
           sudo cp -r dist package.json package-lock.json node_modules /opt/onyx/
           sudo chown -R onyx /opt/onyx
-          sudo -u onyx -g debian-tor env NODE_ENV=production LOG_LEVEL=warn \
-            UNIX_SOCKET_PATH=/run/onyx/onyx.sock ALLOWED_ORIGINS="http://${ONION_HOST}" \
-            nohup node /opt/onyx/dist/server/main.js > /tmp/onyx.log 2>&1 &
+          # Same identity as the systemd unit: user onyx, group debian-tor (so Tor can reach the socket).
+          NODE="$(command -v node)"
+          sudo setpriv --reuid=onyx --regid="$(id -g debian-tor)" --clear-groups \
+            env NODE_ENV=production LOG_LEVEL=warn UNIX_SOCKET_PATH=/run/onyx/onyx.sock \
+            ALLOWED_ORIGINS="http://${ONION_HOST}" \
+            "$NODE" /opt/onyx/dist/server/main.js > /tmp/onyx.log 2>&1 &
           for i in $(seq 1 30); do
-            curl -fsS --unix-socket /run/onyx/onyx.sock http://localhost/healthz && break
+            sudo curl -fsS --unix-socket /run/onyx/onyx.sock http://localhost/healthz && break
             sleep 1
           done
-          ls -l /run/onyx/onyx.sock
+          sudo ls -l /run/onyx/onyx.sock
 
       - name: Wait for the onion service to be reachable through Tor
         run: |
@@ -88,3 +91,6 @@ jobs:
       - name: Server log (warnings only, never message content)
         if: always()
         run: tail -n 30 /tmp/onyx.log || true
+      - name: Tor log tail
+        if: failure()
+        run: sudo journalctl -u tor@default --no-pager | tail -25 || true
