@@ -1,0 +1,16 @@
+node_modules
+dist
+coverage
+test-results
+playwright-report
+.git
+.github
+.env
+.env.*
+docs
+tests
+tor
+deployment
+*.md
+Dockerfile
+docker-compose*.yml

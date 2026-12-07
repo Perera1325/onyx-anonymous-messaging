@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.log
+.env
+.env.*
+!.env.example
+# Tor key material must never live in the repository
+hs_ed25519_secret_key
+hs_ed25519_public_key
+hostname
+HiddenServiceDir/
+*.pem
+*.key
+.DS_Store
