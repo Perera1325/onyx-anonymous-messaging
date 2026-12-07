@@ -60,7 +60,16 @@ Three distinct levels exist; do not conflate them.
 ## Not verified
 
 - Docker image build and hardened-runtime smoke test **on the author's machine** (no Docker daemon there); verified only on GitHub's runner, see CI findings.
-- `tor --verify-config` (no `tor` binary; that test skips) and any real onion service or Tor Browser run.
+- Tor Browser itself, a second machine, long-running stability, Tor PoW defence.
+
+### Real Tor run (workflow `tor.yml`, GitHub runner, Tor 0.4.9.11)
+
+Verified: setup script dry run + apply, `tor --verify-config` (as the tor user, never root), v3 hostname generated,
+ONYX on a unix socket, a separate Tor client reaches `/healthz` through the network, `health-check.sh`, and the
+3 Playwright tests (Chromium over SOCKS, timeouts x10). Findings: AppArmor blocked Tor from the unix socket (fixed in
+the setup script); a Tor client must be a different instance (an onion service cannot be tested from itself); Chromium
+logs a COOP notice for plain-HTTP `.onion` origins (expected; Tor Browser treats onion as secure).
+
 - The release workflow (draft release + SBOM), `Dependency review` (needs a PR and the dependency graph), and a scheduled run of the weekly jobs.
 - Cross-browser behaviour (Chrome only), mobile browsers, and performance or load behaviour.
 - Any independent security or cryptographic review.

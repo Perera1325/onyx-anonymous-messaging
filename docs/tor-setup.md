@@ -51,6 +51,15 @@ file names as a safeguard, which is not a substitute for care.
 Record the date, Tor Browser version and outcome in your own deployment notes. Until you have done so, treat
 Tor support as unverified.
 
+## AppArmor (Debian/Ubuntu)
+
+The packaged `tor` runs under the `system_tor` AppArmor profile. A `unix:` target outside tor's own directories is
+denied unless the profile allows it. Symptom: the onion service publishes and accepts introductions, but every
+request fails (`apparmor="DENIED" operation="connect" ... comm="tor"` in `journalctl -k`). The setup script adds
+`/run/onyx/onyx.sock rw,` to `/etc/apparmor.d/local/system_tor` and reloads the profile. If you use another target
+path or a different MAC system (SELinux), allow it yourself. A loopback `127.0.0.1:port` target avoids the issue but
+is reachable by every local user.
+
 ## 6. Limits
 
 Tor Browser's safer settings can disable WebAssembly; libsodium needs WASM, so ONYX may not work at the
