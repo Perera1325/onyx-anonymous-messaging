@@ -18,6 +18,7 @@ only, key directory outside the repository, mode 0700 owned by the tor user). Ap
 ```bash
 deployment/tor/setup-onion-service.sh                 # dry run: prints what it would do
 sudo deployment/tor/setup-onion-service.sh --apply    # backs up and appends a marked block to /etc/tor/torrc, creates the key dir (0700), verifies config, reloads tor
+sudo -u debian-tor tor --verify-config -f /etc/tor/torrc   # must run as the tor user, not root
 sudo cat /var/lib/tor/onyx/hostname                   # your v3 address (the *private* key stays in that directory)
 ```
 

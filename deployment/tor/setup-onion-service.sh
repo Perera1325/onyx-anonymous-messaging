@@ -89,7 +89,8 @@ else
 fi
 
 say "verifying configuration"
-if ! verify_out="$(tor --verify-config -f "$TORRC" 2>&1)"; then
+# Tor refuses to validate a config as root when HiddenServiceDir belongs to the Tor user, so verify as that user.
+if ! verify_out="$(runuser -u "$TOR_USER" -- tor --verify-config -f "$TORRC" 2>&1)"; then
   # Tor's configuration messages never contain key material; show them so the operator can fix the cause.
   echo "$verify_out" | sed 's/^/  tor: /' >&2
   die "tor --verify-config failed; restore the backup (${backup:-none}) and review $TORRC"
