@@ -1,5 +1,8 @@
 # Key-recovery review: member rejoin (Option A) vs leader-side retransmission (Option B)
 
+> Superseded as the entry point by [review/README.md](review/README.md), which adds the hardened option (A-Hardened)
+> and Option C. This file is kept as the original two-option analysis.
+
 Status: **analysis for independent review. Nothing here changes the cryptographic protocol.** The shipped
 behaviour (Option A, audit finding M-8) is left exactly as it is on the feature branch. Option B is a design
 only; no Option B code exists. ONYX is not production-ready and this document does not change that.
