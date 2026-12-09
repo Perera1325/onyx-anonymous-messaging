@@ -30,7 +30,9 @@ async function main(): Promise<void> {
   let pendingInvite = takeInviteFromUrl(); // lives only in this variable
   let activeRoom: string | undefined;
   let selfId = '';
-  let busy = false;
+  // In-flight tracking per kind of request. A read-only list refresh must never swallow a Join/Create
+  // click: with one shared flag, a slow refresh (seconds over Tor) made the Join button silently do nothing.
+  const inFlight = new Set<'action' | 'refresh'>();
 
   const socket = io({
     transports: ['websocket'],
@@ -39,23 +41,36 @@ async function main(): Promise<void> {
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10_000,
   }) as unknown as ClientSocket;
-  const client = await OnyxClient.create(socket, DEFAULT_MAX_TEXT_CHARS);
+  // Onion services need far longer to answer (circuit and rendezvous setup); clearnet keeps the short bound.
+  const onion = location.hostname.endsWith('.onion');
+  const client = await OnyxClient.create(socket, DEFAULT_MAX_TEXT_CHARS, {
+    requestTimeoutMs: onion ? 45_000 : 10_000,
+    keyWaitMs: onion ? 45_000 : 20_000,
+  });
 
   const showError = (text: string): void => {
     const box = $('error');
     box.textContent = text;
     box.hidden = text === '';
   };
-  const guard = async (fn: () => Promise<void>): Promise<void> => {
-    if (busy) return;
-    busy = true;
-    showError('');
+  const guard = async (
+    fn: () => Promise<void>,
+    kind: 'action' | 'refresh' = 'action',
+  ): Promise<void> => {
+    if (inFlight.has(kind)) {
+      // Never drop a user action silently: say why nothing happened.
+      if (kind === 'action')
+        showError('Still working on your previous request. Please wait a moment.');
+      return;
+    }
+    inFlight.add(kind);
+    if (kind === 'action') showError('');
     try {
       await fn();
     } catch (err) {
       showError(err instanceof OnyxError ? err.message : 'Something went wrong.');
     } finally {
-      busy = false;
+      inFlight.delete(kind);
     }
   };
 
@@ -198,7 +213,7 @@ async function main(): Promise<void> {
   $('accept-invite').addEventListener('click', () => {
     if (pendingInvite) void joinPrivate(pendingInvite);
   });
-  $('refresh-public').addEventListener('click', () => void guard(refreshPublic));
+  $('refresh-public').addEventListener('click', () => void guard(refreshPublic, 'refresh'));
   $('create-public-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const title = ($('title-input') as HTMLInputElement).value.trim();

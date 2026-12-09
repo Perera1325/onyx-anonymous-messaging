@@ -7,6 +7,11 @@ name: Tor onion service
 # network, so it is manual / weekly / feature-branch only and is NOT a required check.
 on:
   workflow_dispatch:
+    inputs:
+      repeats:
+        description: 'Stability run: repeat the public-room browser test this many times (1 = normal run)'
+        default: '1'
+        type: string
   push:
     branches: ['feature/**']
   schedule:
@@ -23,7 +28,7 @@ jobs:
   onion:
     name: v3 onion service end to end
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,10 +98,22 @@ jobs:
         run: sudo TOR_SOCKS=127.0.0.1:9150 ONYX_APP_SOCKET=/run/onyx/onyx.sock deployment/tor/health-check.sh
 
       - name: Browser tests through Tor
+        if: ${{ inputs.repeats == '' || inputs.repeats == '1' }}
         env:
           E2E_BASE_URL: http://${{ env.ONION_HOST }}
           E2E_SOCKS: 127.0.0.1:9150
         run: npx playwright test
+
+      - name: Public-room stability run through Tor (every repetition is reported)
+        if: ${{ inputs.repeats != '' && inputs.repeats != '1' }}
+        env:
+          E2E_BASE_URL: http://${{ env.ONION_HOST }}
+          E2E_SOCKS: 127.0.0.1:9150
+          REPEATS: ${{ inputs.repeats }}
+        run: |
+          case "$REPEATS" in ''|*[!0-9]*) echo "repeats must be a number"; exit 1 ;; esac
+          [ "$REPEATS" -ge 1 ] && [ "$REPEATS" -le 50 ] || { echo "repeats must be 1..50"; exit 1; }
+          npx playwright test --grep "public room" --repeat-each "$REPEATS" --reporter=list
 
       - name: Server log (warnings only, never message content)
         if: always()

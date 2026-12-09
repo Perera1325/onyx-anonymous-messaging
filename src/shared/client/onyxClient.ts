@@ -87,8 +87,21 @@ interface RoomState {
   group?: GroupChannel<{ id: number; ts: number; expiresAt: number }>;
 }
 
-// Rendezvous and circuit setup over Tor can take well over 10 s, so allow 30 s before giving up.
-const REQUEST_TIMEOUT_MS = 30_000;
+// How long to wait for a server acknowledgement. Configurable because Tor rendezvous/circuit setup is far
+// slower than clearnet. It is only a liveness bound, not a security control, and is clamped so it can
+// neither be disabled (a hung request would never fail) nor made absurdly long.
+const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+const MIN_REQUEST_TIMEOUT_MS = 2_000;
+const MAX_REQUEST_TIMEOUT_MS = 120_000;
+// A public-room member without a group key waits this long before re-joining to request a new one.
+const DEFAULT_KEY_WAIT_MS = 20_000;
+const MIN_KEY_WAIT_MS = 500;
+const MAX_KEY_WAIT_MS = 300_000;
+const MAX_KEY_ATTEMPTS = 3;
+export interface OnyxClientOptions {
+  requestTimeoutMs?: number;
+  keyWaitMs?: number;
+}
 const MAX_EARLY_EVENTS = 32;
 
 /**
@@ -102,12 +115,25 @@ export class OnyxClient {
   private token?: string;
   private everConnected = false;
   private disposed = false;
+  private readonly requestTimeoutMs: number;
+  private readonly keyWaitMs: number;
+  private readonly rejoining = new Set<string>();
+  private readonly keyWatch = new Map<string, { timer: ReturnType<typeof setTimeout> }>();
 
   private constructor(
     private readonly s: Sodium,
     private readonly socket: ClientSocket,
     private readonly maxTextChars: number,
+    options: OnyxClientOptions = {},
   ) {
+    const t = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.requestTimeoutMs = Number.isFinite(t)
+      ? Math.min(MAX_REQUEST_TIMEOUT_MS, Math.max(MIN_REQUEST_TIMEOUT_MS, t))
+      : DEFAULT_REQUEST_TIMEOUT_MS;
+    const k = options.keyWaitMs ?? DEFAULT_KEY_WAIT_MS;
+    this.keyWaitMs = Number.isFinite(k)
+      ? Math.min(MAX_KEY_WAIT_MS, Math.max(MIN_KEY_WAIT_MS, k))
+      : DEFAULT_KEY_WAIT_MS;
     socket.on('connect', () => {
       if (this.disposed) return;
       if (this.token && this.everConnected) void this.resume();
@@ -129,8 +155,9 @@ export class OnyxClient {
   static async create(
     socket: ClientSocket,
     maxTextChars = DEFAULT_MAX_TEXT_CHARS,
+    options: OnyxClientOptions = {},
   ): Promise<OnyxClient> {
-    return new OnyxClient(await loadSodium(), socket, maxTextChars);
+    return new OnyxClient(await loadSodium(), socket, maxTextChars, options);
   }
 
   // ---------------------------------------------------------------- events
@@ -163,7 +190,7 @@ export class OnyxClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => reject(new OnyxError('TIMEOUT', 'connection timed out')),
-        REQUEST_TIMEOUT_MS,
+        this.requestTimeoutMs,
       );
       this.socket.once('connect', () => {
         clearTimeout(timer);
@@ -181,6 +208,8 @@ export class OnyxClient {
       for (const roomId of [...this.rooms.keys()])
         if (!live.has(roomId)) this.dropRoom(roomId, 'expired');
       for (const room of this.rooms.values()) await this.sync(room);
+      // Key updates sent while we were offline are not re-sent by the leader.
+      for (const room of this.rooms.values()) this.watchGroupKey(room.roomId);
     } catch {
       this.handleSessionLost();
     }
@@ -353,6 +382,80 @@ export class OnyxClient {
       throw err;
     }
     this.flushEarly(roomId);
+    this.watchGroupKey(roomId);
+  }
+
+  /**
+   * The leader sends each epoch key exactly once, so a key update lost in transit (a dropped connection,
+   * a circuit failure) would leave this member waiting forever. After a grace period we re-join with a
+   * fresh identity: that roster change makes the leader distribute a new key. Uses only the existing
+   * leave/join requests; no new cryptography.
+   */
+  private watchGroupKey(roomId: string, attempts = 0): void {
+    this.unwatchGroupKey(roomId);
+    const room = this.rooms.get(roomId);
+    if (this.disposed || !room?.group || room.group.ready) return;
+    const timer = setTimeout(() => void this.recoverGroupKey(roomId, attempts), this.keyWaitMs);
+    this.keyWatch.set(roomId, { timer });
+  }
+
+  private unwatchGroupKey(roomId: string): void {
+    const w = this.keyWatch.get(roomId);
+    if (w) clearTimeout(w.timer);
+    this.keyWatch.delete(roomId);
+  }
+
+  private async recoverGroupKey(roomId: string, attempts: number): Promise<void> {
+    this.keyWatch.delete(roomId);
+    const room = this.rooms.get(roomId);
+    if (this.disposed || !room?.group || room.group.ready) return;
+    if (!this.socket.connected) {
+      this.watchGroupKey(roomId, attempts); // offline: look again later, after the resume
+      return;
+    }
+    if (attempts >= MAX_KEY_ATTEMPTS) {
+      this.emit('notice', {
+        roomId,
+        level: 'error',
+        text: 'The group key did not arrive. Leave the room and join again.',
+      });
+      return;
+    }
+    this.emit('notice', {
+      roomId,
+      level: 'info',
+      text: 'The group key did not arrive. Rejoining to request a new one.',
+    });
+    this.rejoining.add(roomId);
+    try {
+      await this.rejoinPublic(room);
+    } catch {
+      if (this.rooms.get(roomId) !== room) return; // already gone
+      this.rejoining.delete(roomId);
+      this.dropRoom(roomId, 'removed');
+      return;
+    }
+    this.rejoining.delete(roomId);
+    this.watchGroupKey(roomId, attempts + 1);
+  }
+
+  private async rejoinPublic(room: RoomState): Promise<void> {
+    await this.request('room:leave', { roomId: room.roomId }).catch(() => undefined);
+    if (this.rooms.get(room.roomId) !== room || this.disposed) return;
+    room.group?.destroy();
+    const identity = generateGroupIdentity(this.s);
+    const selfId = this.newMemberId();
+    room.selfId = selfId;
+    room.roster = [];
+    room.leader = '';
+    room.group = new GroupChannel(this.s, room.roomId, selfId, identity);
+    const res = await this.request('room:joinPublic', {
+      roomId: room.roomId,
+      memberId: selfId,
+      ...groupIdentityPublic(this.s, identity),
+    });
+    this.touchExpiry(room.roomId, res.expiresAt);
+    this.emit('room', this.toSnapshot(room));
   }
 
   async kick(roomId: string, memberId: string): Promise<void> {
@@ -570,6 +673,8 @@ export class OnyxClient {
   }
 
   private onClosed(roomId: string, reason: RoomClosedReason): void {
+    // The server confirms our own deliberate leave during a key-recovery re-join; that is not a closure.
+    if (reason === 'left' && this.rejoining.has(roomId)) return;
     if (this.rooms.has(roomId)) this.dropRoom(roomId, reason);
   }
 
@@ -600,6 +705,7 @@ export class OnyxClient {
   private dropRoom(roomId: string, reason?: RoomClosedReason): void {
     const room = this.rooms.get(roomId);
     if (!room) return;
+    this.unwatchGroupKey(roomId);
     room.priv?.channel.destroy();
     room.group?.destroy();
     this.rooms.delete(roomId);
@@ -660,7 +766,7 @@ export class OnyxClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () => reject(new OnyxError('TIMEOUT', 'The server did not respond.')),
-        REQUEST_TIMEOUT_MS,
+        this.requestTimeoutMs,
       );
       const cb = (res: { ok: boolean; code?: ErrorCode; message?: string }): void => {
         clearTimeout(timer);
