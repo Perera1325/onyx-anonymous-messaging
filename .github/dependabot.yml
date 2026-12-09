@@ -1,0 +1,51 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Wait before adopting brand-new releases: gives the ecosystem time to catch a malicious publish.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    # Tooling pinned by compatibility: typescript-eslint supports TypeScript < 6.1 and ESLint 9;
+    # @types/node must match the supported runtime. Review these majors manually.
+    ignore:
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      - dependency-name: eslint
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@eslint/js'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+    groups:
+      production-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+      development-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+    labels: [dependencies]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Wait before adopting brand-new releases: gives the ecosystem time to catch a malicious publish.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    labels: [dependencies, ci]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Wait before adopting brand-new releases: gives the ecosystem time to catch a malicious publish.
+    cooldown:
+      default-days: 7
+    labels: [dependencies, docker]

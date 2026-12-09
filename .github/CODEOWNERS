@@ -1,0 +1,10 @@
+# Code owners are requested for review automatically. The repository owner is the only account
+# known from the repository settings; add team handles here when a team exists.
+# Enable "Require review from Code Owners" in branch protection (docs/branch-protection.md).
+*                         @Perera1325
+
+# Security-sensitive areas (add dedicated reviewers when available):
+# /src/shared/crypto/     @your-org/crypto-reviewers
+# /src/server/            @your-org/security-reviewers
+# /.github/workflows/     @your-org/security-reviewers
+# /deployment/ /tor/      @your-org/ops-reviewers

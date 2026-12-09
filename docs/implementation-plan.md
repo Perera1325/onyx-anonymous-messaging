@@ -1,6 +1,6 @@
 # ONYX implementation plan
 
-Status legend: **done** = implemented and covered by tests that were run; **pending** = not yet done.
+Status legend: **done** = implemented and covered by tests that were run; **partly** = implemented but a verification step listed in `docs/testing.md` ("Not verified") is still open.
 This file is updated at the end of each phase. See `docs/testing.md` for what has actually been run.
 
 ## Repository audit (Phase 0)
@@ -28,22 +28,22 @@ This file is updated at the end of each phase. See `docs/testing.md` for what ha
 
 ## Phases
 
-| #   | Phase                                                      | Status  |
-| --- | ---------------------------------------------------------- | ------- |
-| 0   | Repository audit, threat model, this plan                  | done    |
-| 1   | Scaffolding, scripts, ESLint/Prettier/TypeScript/Vitest    | done    |
-| 2   | Minimal frontend and dev server                            | pending |
-| 3   | Session and room services                                  | done    |
-| 4   | Authenticated private messaging                            | done    |
-| 5   | Public rooms, membership, key rotation                     | done    |
-| 6   | E2EE integration and negative tests                        | done    |
-| 7   | Socket.IO authorization, validation, abuse controls        | done    |
-| 8   | RAM-only expiry and cleanup                                | done    |
-| 9   | Security hardening (headers, CSP, origin, XSS tests)       | partly  |
-| 10  | Docker and local deployment                                | pending |
-| 11  | Tor v3 configuration and docs                              | pending |
-| 12  | GitHub Actions, Dependabot, templates                      | pending |
-| 13  | Full verification, documentation review, release readiness | pending |
+| #   | Phase                                                                                                       | Status |
+| --- | ----------------------------------------------------------------------------------------------------------- | ------ |
+| 0   | Repository audit, threat model, this plan                                                                   | done   |
+| 1   | Scaffolding, scripts, ESLint/Prettier/TypeScript/Vitest                                                     | done   |
+| 2   | Minimal frontend and dev server                                                                             | done   |
+| 3   | Session and room services                                                                                   | done   |
+| 4   | Authenticated private messaging                                                                             | done   |
+| 5   | Public rooms, membership, key rotation                                                                      | done   |
+| 6   | E2EE integration and negative tests                                                                         | done   |
+| 7   | Socket.IO authorization, validation, abuse controls                                                         | done   |
+| 8   | RAM-only expiry and cleanup                                                                                 | done   |
+| 9   | Security hardening (headers, CSP, origin, XSS tests)                                                        | done   |
+| 10  | Docker and local deployment (static validation only)                                                        | partly |
+| 11  | Tor v3 configuration and docs (real onion service untested)                                                 | partly |
+| 12  | GitHub Actions, Dependabot, templates (CI/Docker/Security green; release and dependency review not yet run) | partly |
+| 13  | Full verification, documentation review, release readiness                                                  | partly |
 
 ## Explicit non-goals for the first version
 

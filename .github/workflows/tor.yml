@@ -1,0 +1,134 @@
+name: Tor onion service
+
+# Real end-to-end check of the Tor deployment path on a GitHub-hosted runner: installs the distribution's
+# tor package, applies deployment/tor/setup-onion-service.sh, publishes a REAL v3 onion service pointing at
+# ONYX's Unix socket, and runs the browser tests through Tor (SOCKS). The service is created on an ephemeral
+# runner and destroyed with it; no key material is printed or uploaded. It depends on the public Tor
+# network, so it is manual / weekly / feature-branch only and is NOT a required check.
+on:
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: 'Stability run: repeat the public-room browser test this many times (1 = normal run)'
+        default: '1'
+        type: string
+  push:
+    branches: ['feature/**']
+  schedule:
+    - cron: '23 5 * * 3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tor-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  onion:
+    name: v3 onion service end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+
+      - name: Install tor and apply the repository's setup script
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tor curl
+          tor --version | head -1
+          sudo systemctl stop tor@default tor 2>/dev/null || true
+          sudo useradd --system --home /opt/onyx --shell /usr/sbin/nologin onyx
+          sudo install -d -m 0750 -o onyx -g debian-tor /run/onyx
+          sudo deployment/tor/setup-onion-service.sh            # dry run first: must change nothing
+          sudo deployment/tor/setup-onion-service.sh --apply
+          # Diagnostics only: onion-service related log domains, written inside tor's own data directory.
+          echo 'Log [rend,dir,circ,edge,app]info file /var/lib/tor/hs.log' | sudo tee -a /etc/tor/torrc > /dev/null
+          sudo -u debian-tor tor --verify-config -f /etc/tor/torrc
+          sudo systemctl restart tor@default || sudo systemctl restart tor
+          HOST="$(sudo cat /var/lib/tor/onyx/hostname)"
+          echo "$HOST" | grep -Eq '^[a-z2-7]{56}\.onion$'
+          echo "ONION_HOST=$HOST" >> "$GITHUB_ENV"
+
+      - name: Start ONYX on the Unix socket Tor forwards to
+        run: |
+          sudo install -d -m 0755 -o onyx /opt/onyx
+          sudo cp -r dist package.json package-lock.json node_modules /opt/onyx/
+          sudo chown -R onyx /opt/onyx
+          # Same identity as the systemd unit: user onyx, group debian-tor (so Tor can reach the socket).
+          NODE="$(command -v node)"
+          sudo setpriv --reuid=onyx --regid="$(id -g debian-tor)" --clear-groups \
+            env NODE_ENV=production LOG_LEVEL=warn UNIX_SOCKET_PATH=/run/onyx/onyx.sock \
+            ALLOWED_ORIGINS="http://${ONION_HOST}" \
+            "$NODE" /opt/onyx/dist/server/main.js > /tmp/onyx.log 2>&1 &
+          for i in $(seq 1 30); do
+            sudo curl -fsS --unix-socket /run/onyx/onyx.sock http://localhost/healthz && break
+            sleep 1
+          done
+          sudo ls -l /run/onyx/onyx.sock
+
+      - name: Start a separate Tor client and wait for the onion service to be reachable
+        run: |
+          # A different tor instance acts as the user's Tor Browser would: it must find the service
+          # through the Tor network (a tor connecting to its own hidden service is not a valid test).
+          install -d -m 0700 /tmp/torclient
+          : > /tmp/torclient/torrc   # empty config: do not read the system torrc (it holds the onion service)
+          tor -f /tmp/torclient/torrc --defaults-torrc /tmp/torclient/torrc --RunAsDaemon 1 --DataDirectory /tmp/torclient --SocksPort 127.0.0.1:9150 \
+            --ControlPort 0 --Log "notice file /tmp/torclient/notice.log" --Log "[rend,dir,circ]info file /tmp/torclient/hs.log" --PidFile /tmp/torclient/pid
+          for i in $(seq 1 60); do grep -q "Bootstrapped 100%" /tmp/torclient/notice.log && break; sleep 2; done
+          grep "Bootstrapped 100%" /tmp/torclient/notice.log
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 60 --socks5-hostname 127.0.0.1:9150 "http://${ONION_HOST}/healthz"; then
+              echo; echo "reachable after attempt $i"; exit 0
+            fi
+            sleep 5
+          done
+          echo "onion service never became reachable"; exit 1
+
+      - name: Operator health check (includes the end-to-end onion check)
+        run: sudo TOR_SOCKS=127.0.0.1:9150 ONYX_APP_SOCKET=/run/onyx/onyx.sock deployment/tor/health-check.sh
+
+      - name: Browser tests through Tor
+        if: ${{ inputs.repeats == '' || inputs.repeats == '1' }}
+        env:
+          E2E_BASE_URL: http://${{ env.ONION_HOST }}
+          E2E_SOCKS: 127.0.0.1:9150
+        run: npx playwright test
+
+      - name: Public-room stability run through Tor (every repetition is reported)
+        if: ${{ inputs.repeats != '' && inputs.repeats != '1' }}
+        env:
+          E2E_BASE_URL: http://${{ env.ONION_HOST }}
+          E2E_SOCKS: 127.0.0.1:9150
+          REPEATS: ${{ inputs.repeats }}
+        run: |
+          case "$REPEATS" in ''|*[!0-9]*) echo "repeats must be a number"; exit 1 ;; esac
+          [ "$REPEATS" -ge 1 ] && [ "$REPEATS" -le 50 ] || { echo "repeats must be 1..50"; exit 1; }
+          npx playwright test --grep "public room" --repeat-each "$REPEATS" --reporter=list
+
+      - name: Server log (warnings only, never message content)
+        if: always()
+        run: tail -n 30 /tmp/onyx.log || true
+      - name: Tor logs on failure
+        if: failure()
+        run: |
+          echo '--- apparmor / permission diagnostics'
+          sudo aa-status 2>&1 | grep -i tor || true
+          sudo journalctl -k --no-pager 2>/dev/null | grep -i 'apparmor.*tor' | tail -5 || true
+          sudo -u debian-tor curl -sS --max-time 5 --unix-socket /run/onyx/onyx.sock http://localhost/healthz || true
+          sudo grep -iE 'edge|unix|connect|stream|refus' /var/lib/tor/hs.log | sed -E 's/[a-z2-7]{56}/ONION/g' | tail -15 || true
+          sudo journalctl -u tor@default --no-pager | tail -25 || true
+          tail -n 15 /tmp/torclient/notice.log || true
+          echo '--- service onion-service log (filtered)'
+          sudo grep -iE 'descriptor|upload|intro|hsdir|publish|rendezvous|fail|warn|error' /var/lib/tor/hs.log | sed -E 's/[a-z2-7]{56}/ONION/g' | tail -40 || true
+          echo '--- client onion-service log (filtered)'
+          grep -iE 'descriptor|fetch|intro|hsdir|rendezvous|fail|warn|error|not found' /tmp/torclient/hs.log | sed -E 's/[a-z2-7]{56}/ONION/g' | tail -40 || true

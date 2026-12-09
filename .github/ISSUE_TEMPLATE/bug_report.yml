@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a functional bug (NOT a security vulnerability)
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not report security vulnerabilities here.** Use the private reporting link in SECURITY.md.
+        **Never paste** invitation links, room ids, session tokens, keys, or message contents.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Expected versus actual behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: Browser and version (e.g. Tor Browser 15), access method (Tor/clearnet), server version/commit.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: ONYX logs contain no content. Remove anything that could identify you.
+      render: text

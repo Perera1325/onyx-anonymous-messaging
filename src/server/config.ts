@@ -1,0 +1,136 @@
+import { z } from 'zod';
+import { DEFAULT_MAX_TEXT_CHARS, MAX_ENVELOPE_CHARS } from '../shared/constants.js';
+
+const bool = z
+  .enum(['true', 'false'])
+  .default('false')
+  .transform((v) => v === 'true');
+const posInt = (def: number, max = Number.MAX_SAFE_INTEGER) =>
+  z.coerce.number().int().min(1).max(max).default(def);
+
+const schema = z.object({
+  HOST: z.string().min(1).default('127.0.0.1'),
+  PORT: z.coerce.number().int().min(0).max(65535).default(3000),
+  UNIX_SOCKET_PATH: z.string().min(1).optional(),
+  LOG_LEVEL: z.enum(['silent', 'error', 'warn', 'info', 'debug']).default('info'),
+  ALLOWED_ORIGINS: z.string().default(''),
+  HTTPS_ENABLED: bool,
+  MESSAGE_TTL_MS: posInt(10 * 60_000),
+  ROOM_TTL_MS: posInt(30 * 60_000),
+  SESSION_TTL_MS: posInt(30 * 60_000),
+  SESSION_MAX_LIFETIME_MS: posInt(8 * 60 * 60_000),
+  DISCONNECT_GRACE_MS: posInt(60_000),
+  SWEEP_INTERVAL_MS: posInt(5_000),
+  MAX_TEXT_CHARS: posInt(DEFAULT_MAX_TEXT_CHARS, 2000),
+  PUBLIC_ROOM_CAPACITY: posInt(10, 50),
+  MAX_ROOMS: posInt(1000),
+  MAX_SESSIONS: posInt(5000),
+  MAX_MESSAGES_PER_ROOM: posInt(200),
+  MAX_TOTAL_MESSAGES: posInt(50_000),
+  MAX_FAILED_JOINS: posInt(10),
+  MSG_BURST: posInt(10),
+  MSG_PER_SEC: z.coerce.number().positive().default(2),
+  ROOM_CREATE_BURST: posInt(3),
+  ROOM_CREATE_PER_MIN: z.coerce.number().positive().default(3),
+  JOIN_BURST: posInt(10),
+  JOIN_PER_MIN: z.coerce.number().positive().default(20),
+  SESSION_START_BURST: posInt(30),
+  SESSION_START_PER_SEC: z.coerce.number().positive().default(5),
+  // Resuming has its own budget so a flood of new sessions cannot lock out reconnecting users.
+  SESSION_RESUME_BURST: posInt(60),
+  SESSION_RESUME_PER_SEC: z.coerce.number().positive().default(20),
+  MAX_CONNECTIONS: posInt(2000),
+  EVENT_BURST: posInt(60),
+  EVENT_PER_SEC: z.coerce.number().positive().default(30),
+});
+
+export interface Config {
+  host: string;
+  port: number;
+  unixSocketPath?: string;
+  logLevel: 'silent' | 'error' | 'warn' | 'info' | 'debug';
+  allowedOrigins: string[];
+  httpsEnabled: boolean;
+  messageTtlMs: number;
+  roomTtlMs: number;
+  sessionTtlMs: number;
+  sessionMaxLifetimeMs: number;
+  disconnectGraceMs: number;
+  sweepIntervalMs: number;
+  maxTextChars: number;
+  maxEnvelopeChars: number;
+  publicRoomCapacity: number;
+  maxRooms: number;
+  maxSessions: number;
+  maxConnections: number;
+  maxMessagesPerRoom: number;
+  maxTotalMessages: number;
+  maxFailedJoins: number;
+  limits: {
+    msg: Bucket;
+    roomCreate: Bucket;
+    join: Bucket;
+    sessionStart: Bucket;
+    sessionResume: Bucket;
+    event: Bucket;
+  };
+}
+
+export interface Bucket {
+  burst: number;
+  refillPerSec: number;
+}
+
+export class ConfigError extends Error {}
+
+/** Validates the environment and fails closed with a readable (secret-free) message. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+    throw new ConfigError(`Invalid configuration: ${problems.join('; ')}`);
+  }
+  const e = parsed.data;
+  const allowedOrigins = e.ALLOWED_ORIGINS.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  for (const o of allowedOrigins) {
+    try {
+      const u = new URL(o);
+      if (u.origin !== o) throw new Error('not an origin');
+    } catch {
+      throw new ConfigError(`Invalid configuration: ALLOWED_ORIGINS entry is not an origin`);
+    }
+  }
+  return {
+    host: e.HOST,
+    port: e.PORT,
+    ...(e.UNIX_SOCKET_PATH ? { unixSocketPath: e.UNIX_SOCKET_PATH } : {}),
+    logLevel: e.LOG_LEVEL,
+    allowedOrigins,
+    httpsEnabled: e.HTTPS_ENABLED,
+    messageTtlMs: e.MESSAGE_TTL_MS,
+    roomTtlMs: e.ROOM_TTL_MS,
+    sessionTtlMs: e.SESSION_TTL_MS,
+    sessionMaxLifetimeMs: e.SESSION_MAX_LIFETIME_MS,
+    disconnectGraceMs: e.DISCONNECT_GRACE_MS,
+    sweepIntervalMs: e.SWEEP_INTERVAL_MS,
+    maxTextChars: e.MAX_TEXT_CHARS,
+    maxEnvelopeChars: MAX_ENVELOPE_CHARS,
+    publicRoomCapacity: e.PUBLIC_ROOM_CAPACITY,
+    maxRooms: e.MAX_ROOMS,
+    maxSessions: e.MAX_SESSIONS,
+    maxConnections: e.MAX_CONNECTIONS,
+    maxMessagesPerRoom: e.MAX_MESSAGES_PER_ROOM,
+    maxTotalMessages: e.MAX_TOTAL_MESSAGES,
+    maxFailedJoins: e.MAX_FAILED_JOINS,
+    limits: {
+      msg: { burst: e.MSG_BURST, refillPerSec: e.MSG_PER_SEC },
+      roomCreate: { burst: e.ROOM_CREATE_BURST, refillPerSec: e.ROOM_CREATE_PER_MIN / 60 },
+      join: { burst: e.JOIN_BURST, refillPerSec: e.JOIN_PER_MIN / 60 },
+      sessionStart: { burst: e.SESSION_START_BURST, refillPerSec: e.SESSION_START_PER_SEC },
+      sessionResume: { burst: e.SESSION_RESUME_BURST, refillPerSec: e.SESSION_RESUME_PER_SEC },
+      event: { burst: e.EVENT_BURST, refillPerSec: e.EVENT_PER_SEC },
+    },
+  };
+}
