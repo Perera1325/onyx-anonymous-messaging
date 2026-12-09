@@ -1,30 +1,23 @@
-# Dependency Review job: status and handling
+# Dependency Review job: history and verified result
 
-**The Dependency Review check is failing, not passing, and it is not evidence of anything.**
+## Verified result (GitHub Actions)
 
-- Job: `dependency-review` in `.github/workflows/security.yml` (uses `actions/dependency-review-action`).
-- Failure on PR #7 (commit `d036328`) and earlier on PR #6: `HTTP 403 Forbidden` from the dependency-review
-  "diff of dependencies between commits" API.
-- Cause: a **repository configuration issue**. The repository's dependency graph is not enabled (checked:
-  `GET /repos/Perera1325/onyx-anonymous-messaging/dependency-graph/sbom` returns 404). The workflow file itself says
-  the action needs the dependency graph (and, for private repositories, GitHub Advanced Security).
-- Not a code or dependency finding: no dependency diff was computed, so **no claim about dependency risk is made
-  from this job.** Dependency risk is covered, for now, only by `npm audit` (passing) and the image scan.
+After the repository's dependency graph was enabled, the failed job was re-run:
 
-## Required operator action
+- Workflow run: https://github.com/Perera1325/onyx-anonymous-messaging/actions/runs/48272071860 (attempt 2)
+- Job: https://github.com/Perera1325/onyx-anonymous-messaging/actions/runs/48272071860/job/148200997903
+- Commit: `48504f34bc605a2b2278fb7089d0c36065ac219c`
+- Result: **success**. No HTTP 403 in the job log. The job reported no vulnerable packages at severity "high" or
+  higher and no denied licenses.
 
-1. Repository Settings, Advanced Security (or Code security): enable **Dependency graph**. A private repository
-   may also need GitHub Advanced Security enabled.
-2. Re-run the failed job (the CLI form needs the run id of the `Security` workflow for the PR head commit):
+**What this does and does not show.** The action compares the dependencies of the pull request head against its base
+(`feature/onyx-initial-implementation`). This PR does not change `package.json` or the lockfile, so the diff contains
+no dependency changes; the pass means exactly that. It is not a whole-repository dependency audit. Whole-tree
+checking is `npm audit` and the image scan, which also pass.
 
-   ```bash
-   gh run list --workflow Security --branch hardening/key-recovery-m9 --limit 3
-   gh run rerun <run-id> --failed
-   ```
+## History (earlier runs)
 
-3. Record the result in the PR; only then may the check be described as passing.
-
-## Handling until then
-
-- Keep the job failing and visible. Do not make it non-blocking, remove it, or skip it to turn the PR green.
-- The PR description and the audit state that this check is not a passing security check.
+Before the dependency graph was enabled, the job failed with `HTTP 403 Forbidden` from the dependency-review API on
+PR #6 and on PR #7 (commits `d036328` and `48504f3`, first attempt). That was a **repository configuration issue**,
+not a dependency finding, and no dependency diff was computed. It was kept failing and visible in the meantime; it
+was not skipped or made non-blocking.

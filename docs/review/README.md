@@ -10,8 +10,7 @@
 >    all joins, and no mechanism here recovers it (the room must expire or be recreated). The 32-id reserve only
 >    keeps _recovery_ from consuming the last ids; it does not stop an attacker from using them. This needs an edge,
 >    proof-of-work or capacity plan (audit M-4) that does not exist yet.
-> 3. **The Dependency Review CI job fails (HTTP 403, dependency graph disabled). It is not a passing check.**
-> 4. The server still asserts roster and leader (H-3). Nothing is independently reviewed.
+> 3. The server still asserts roster and leader (H-3). Nothing is independently reviewed.
 
 Status: **for independent review. ONYX is not production-ready.** Nothing is merged or deployed. Option B and
 Option C are **not implemented**; their tests are `it.todo` specifications only.

@@ -66,5 +66,5 @@ Blocks production claim (yes / no):
 ## 6. Known gaps in the evidence
 
 See [07](07-comparison-and-evidence.md) and [10](10-test-plan-tor-id-exhaustion-churn.md): no real-Tor recovery run,
-no 256-id exhaustion end to end, no many-session churn test, thresholds unverified, the Dependency Review check
-failing for a repository-settings reason ([11](11-dependency-review-403.md)).
+no 256-id exhaustion end to end, no many-session churn test, thresholds unverified. (The Dependency Review check failed earlier for a repository-settings reason and now passes; it checks
+the dependency diff only, see [11](11-dependency-review-403.md).)

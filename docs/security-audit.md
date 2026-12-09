@@ -197,10 +197,10 @@ signal on `session:resume`. No cryptography or protocol was changed.
 
 ## CI status note
 
-The `Dependency review` job fails with HTTP 403 because the repository's dependency graph is disabled. That is a
-repository configuration issue; no dependency diff was computed, so the job is **not** a passing security check
-(see [review/11-dependency-review-403.md](review/11-dependency-review-403.md)). `npm audit`, CodeQL, gitleaks and the
-image scan do pass.
+The `Dependency review` job failed with HTTP 403 until the repository's dependency graph was enabled (a repository
+configuration issue, not a finding). After enabling it the job was re-run on PR #7 (commit `48504f3`) and
+**passed** (run 48272071860). It checks the dependency diff against the PR base; that diff is empty here, so it is
+not a whole-repository audit. See [review/11-dependency-review-403.md](review/11-dependency-review-403.md).
 
 ## Verified vs unverified
 
