@@ -103,9 +103,21 @@ test('public room: create, list, join and exchange an encrypted message', async 
   const row = b.page.locator('#public-list li', { hasText: title });
   await expect(row).toBeVisible({ timeout: t(15_000) });
   await row.locator('button').click();
-  await expect(b.page.locator('#room-status')).toContainText('Group key active', {
-    timeout: t(15_000),
-  });
+  // Report the visible error text if the join fails, instead of a bare locator timeout.
+  await expect
+    .poll(
+      () =>
+        b.page.evaluate(
+          () =>
+            document.getElementById('room-status')?.textContent ||
+            `ERROR: ${document.getElementById('error')?.textContent ?? ''}`.replace(
+              /^ERROR: $/,
+              '',
+            ),
+        ),
+      { timeout: t(15_000) },
+    )
+    .toContain('Group key active');
   await expect(a.page.locator('#member-count')).toHaveText('2', { timeout: t(15_000) });
 
   await b.page.fill('#text-input', 'hello public');

@@ -87,7 +87,8 @@ interface RoomState {
   group?: GroupChannel<{ id: number; ts: number; expiresAt: number }>;
 }
 
-const REQUEST_TIMEOUT_MS = 10_000;
+// Rendezvous and circuit setup over Tor can take well over 10 s, so allow 30 s before giving up.
+const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_EARLY_EVENTS = 32;
 
 /**
@@ -345,6 +346,10 @@ export class OnyxClient {
       this.touchExpiry(roomId, res.expiresAt);
     } catch (err) {
       this.dropRoom(roomId);
+      // After a timeout the server may still have admitted us; leave so no orphan member is left behind.
+      if (err instanceof OnyxError && err.code === 'TIMEOUT') {
+        void this.request('room:leave', { roomId }).catch(() => undefined);
+      }
       throw err;
     }
     this.flushEarly(roomId);
