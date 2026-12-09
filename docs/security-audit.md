@@ -195,6 +195,13 @@ to independent review, treat Option B as the target design once its threat model
 of the new request type) is reviewed, and have the reviewers also consider server-side redelivery of the last
 signal on `session:resume`. No cryptography or protocol was changed.
 
+## CI status note
+
+The `Dependency review` job fails with HTTP 403 because the repository's dependency graph is disabled. That is a
+repository configuration issue; no dependency diff was computed, so the job is **not** a passing security check
+(see [review/11-dependency-review-403.md](review/11-dependency-review-403.md)). `npm audit`, CodeQL, gitleaks and the
+image scan do pass.
+
 ## Verified vs unverified
 
 See [testing.md](testing.md) for commands and results. In short:
