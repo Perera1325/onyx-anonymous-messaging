@@ -176,3 +176,78 @@ describe('room churn bucket and member-id reserve', () => {
     expect(t.room(roomId).usedMemberIds.size).toBe(2 + 3);
   });
 });
+
+describe('authorization and lifecycle of recovery state', () => {
+  it('the leader cannot change identity (that would move leadership and rotate for everyone)', () => {
+    const t = setup();
+    const { roomId, leader } = t.open();
+    t.rooms.joinPublic(t.mk(), roomId, mid(), pk(), pk());
+    expect(code(() => t.rejoin(leader, roomId))).toBe('FORBIDDEN');
+    expect(t.room(roomId).members.size).toBe(2);
+  });
+
+  it('private rooms cannot use it', () => {
+    const t = setup();
+    const a = t.mk();
+    const b = t.mk();
+    t.rooms.createPrivate(a, 'P'.repeat(22), Buffer.alloc(64).toString('base64url'), mid());
+    expect(code(() => t.rejoin(b, 'P'.repeat(22)))).toBe('ROOM_NOT_FOUND');
+  });
+
+  it("a room-wide churn refusal does not spend the member's own budget", () => {
+    const t = setup({ ROOM_CHURN_BURST: '2', ROOM_CHURN_PER_MIN: '60' });
+    const { roomId } = t.open();
+    const b = t.mk();
+    t.rooms.joinPublic(b, roomId, mid(), pk(), pk()); // churn 1
+    t.rejoin(b, roomId); // churn 2, budget 3 -> 2
+    expect(code(() => t.rejoin(b, roomId))).toBe('RATE_LIMITED');
+    expect(code(() => t.rejoin(b, roomId))).toBe('RATE_LIMITED');
+    t.clock.advance(5000);
+    t.rejoin(b, roomId); // 2 -> 1
+    t.clock.advance(5000);
+    t.rejoin(b, roomId); // 1 -> 0
+    t.clock.advance(5000);
+    expect(code(() => t.rejoin(b, roomId))).toBe('RECOVERY_LIMIT');
+  });
+
+  it('session end or expiry removes the membership and its budget; the id is never reused', () => {
+    const t = setup();
+    const { roomId } = t.open();
+    const b = t.mk();
+    t.rooms.joinPublic(b, roomId, mid(), pk(), pk());
+    t.rejoin(b, roomId);
+    expect((t.room(roomId) as unknown as { rejoin: Map<string, unknown> }).rejoin.size).toBe(1);
+    t.rooms.removeSession(b);
+    expect((t.room(roomId) as unknown as { rejoin: Map<string, unknown> }).rejoin.size).toBe(0);
+    expect(code(() => t.rejoin(b, roomId))).toBe('NOT_A_MEMBER');
+    // A new session is a new identity with its own join and its own budget; it is not a continuation.
+    const b2 = t.mk();
+    t.rooms.joinPublic(b2, roomId, mid(), pk(), pk());
+    for (let i = 0; i < 3; i++) t.rejoin(b2, roomId);
+    expect(code(() => t.rejoin(b2, roomId))).toBe('RECOVERY_LIMIT');
+  });
+
+  it('room destruction erases membership, budgets and id bookkeeping', () => {
+    const t = setup();
+    const { roomId, leader } = t.open();
+    const b = t.mk();
+    t.rooms.joinPublic(b, roomId, mid(), pk(), pk());
+    t.rejoin(b, roomId);
+    const room = t.room(roomId);
+    t.rooms.leave(b, roomId);
+    t.rooms.leave(leader, roomId); // last member: the room closes
+    expect(code(() => t.rejoin(b, roomId))).toBe('ROOM_NOT_FOUND');
+    expect(room.usedMemberIds.size).toBe(0);
+    expect((room as unknown as { rejoin: Map<string, unknown> }).rejoin.size).toBe(0);
+  });
+
+  it('room expiry by inactivity also ends recovery', () => {
+    const t = setup({ ROOM_TTL_MS: '1000' });
+    const { roomId } = t.open();
+    const b = t.mk();
+    t.rooms.joinPublic(b, roomId, mid(), pk(), pk());
+    t.clock.advance(5000);
+    t.rooms.sweep();
+    expect(code(() => t.rejoin(b, roomId))).toBe('ROOM_NOT_FOUND');
+  });
+});

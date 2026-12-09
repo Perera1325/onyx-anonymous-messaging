@@ -223,8 +223,17 @@ export class RoomService {
     if (room.usedMemberIds.size >= MAX_MEMBER_IDS_PER_ROOM - this.cfg.memberIdReserve) {
       throw new RoomError('ROOM_FULL');
     }
+    // Changing identity would hand leadership to the next member and rotate for everyone. A leader always
+    // holds its own key, so it has no recovery to do.
+    if (this.leaderOf(room)?.sessionId === session.id) throw new RoomError('FORBIDDEN');
     this.takeRejoin(room, session.id);
-    this.takeChurn(room);
+    try {
+      this.takeChurn(room);
+    } catch (err) {
+      const st = room.rejoin.get(session.id);
+      if (st) st.tokens += 1; // a room-wide refusal must not also spend this member's own budget
+      throw err;
+    }
     room.members.delete(session.id);
     try {
       this.addMember(room, session, memberId, boxPk, signPk);
@@ -324,6 +333,7 @@ export class RoomService {
     for (const roomId of [...(this.sessionRooms.get(session.id) ?? [])]) {
       const room = this.rooms.get(roomId);
       if (room && room.members.has(session.id)) this.removeMember(room, session, reason);
+      room?.rejoin.delete(session.id); // the session id is never reused
     }
     this.sessionRooms.delete(session.id);
   }
@@ -532,6 +542,8 @@ export class RoomService {
     room.verifier?.fill(0);
     delete room.verifier;
     room.members.clear();
+    room.rejoin.clear();
+    room.usedMemberIds.clear();
     this.rooms.delete(room.id);
   }
 

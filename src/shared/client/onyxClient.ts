@@ -440,7 +440,7 @@ export class OnyxClient {
     } catch (err) {
       if (this.rooms.get(roomId) !== room || this.disposed) return; // already gone
       const code = err instanceof OnyxError ? err.code : 'INTERNAL';
-      if (code === 'RECOVERY_LIMIT' || code === 'ROOM_FULL') {
+      if (code === 'RECOVERY_LIMIT' || code === 'ROOM_FULL' || code === 'FORBIDDEN') {
         this.stopRecovery(room, 'The group key did not arrive. Leave the room and join again.');
       } else if (code === 'RATE_LIMITED') {
         this.watchGroupKey(roomId); // temporary; the attempt stays counted
