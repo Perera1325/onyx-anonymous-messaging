@@ -34,6 +34,17 @@ const schema = z.object({
   ROOM_CREATE_PER_MIN: z.coerce.number().positive().default(3),
   JOIN_BURST: posInt(10),
   JOIN_PER_MIN: z.coerce.number().positive().default(20),
+  // Leader key signals have their own budget: a rotation costs one signal per member, and joins/rejoins
+  // must not be able to starve it (audit M-9).
+  SIGNAL_BURST: posInt(200),
+  SIGNAL_PER_SEC: z.coerce.number().positive().default(20),
+  // Key recovery (audit M-9): rejoins allowed per session and room, refilled slowly; room-wide membership
+  // churn bucket; member ids kept back for new joiners.
+  REJOIN_BUDGET: posInt(3),
+  REJOIN_REFILL_MS: posInt(600_000),
+  ROOM_CHURN_BURST: posInt(30),
+  ROOM_CHURN_PER_MIN: z.coerce.number().positive().default(30),
+  MEMBER_ID_RESERVE: posInt(32),
   SESSION_START_BURST: posInt(30),
   SESSION_START_PER_SEC: z.coerce.number().positive().default(5),
   // Resuming has its own budget so a flood of new sessions cannot lock out reconnecting users.
@@ -66,8 +77,13 @@ export interface Config {
   maxMessagesPerRoom: number;
   maxTotalMessages: number;
   maxFailedJoins: number;
+  rejoinBudget: number;
+  rejoinRefillMs: number;
+  roomChurn: Bucket;
+  memberIdReserve: number;
   limits: {
     msg: Bucket;
+    signal: Bucket;
     roomCreate: Bucket;
     join: Bucket;
     sessionStart: Bucket;
@@ -124,8 +140,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     maxMessagesPerRoom: e.MAX_MESSAGES_PER_ROOM,
     maxTotalMessages: e.MAX_TOTAL_MESSAGES,
     maxFailedJoins: e.MAX_FAILED_JOINS,
+    rejoinBudget: e.REJOIN_BUDGET,
+    rejoinRefillMs: e.REJOIN_REFILL_MS,
+    roomChurn: { burst: e.ROOM_CHURN_BURST, refillPerSec: e.ROOM_CHURN_PER_MIN / 60 },
+    memberIdReserve: e.MEMBER_ID_RESERVE,
     limits: {
       msg: { burst: e.MSG_BURST, refillPerSec: e.MSG_PER_SEC },
+      signal: { burst: e.SIGNAL_BURST, refillPerSec: e.SIGNAL_PER_SEC },
       roomCreate: { burst: e.ROOM_CREATE_BURST, refillPerSec: e.ROOM_CREATE_PER_MIN / 60 },
       join: { burst: e.JOIN_BURST, refillPerSec: e.JOIN_PER_MIN / 60 },
       sessionStart: { burst: e.SESSION_START_BURST, refillPerSec: e.SESSION_START_PER_SEC },

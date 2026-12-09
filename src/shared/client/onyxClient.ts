@@ -85,6 +85,8 @@ interface RoomState {
     confirmed: boolean;
   };
   group?: GroupChannel<{ id: number; ts: number; expiresAt: number }>;
+  /** Key-recovery state; survives reconnects, cleared when a key arrives. */
+  recovery?: { attempts: number; stopped: boolean };
 }
 
 // How long to wait for a server acknowledgement. Configurable because Tor rendezvous/circuit setup is far
@@ -117,7 +119,6 @@ export class OnyxClient {
   private disposed = false;
   private readonly requestTimeoutMs: number;
   private readonly keyWaitMs: number;
-  private readonly rejoining = new Set<string>();
   private readonly keyWatch = new Map<string, { timer: ReturnType<typeof setTimeout> }>();
 
   private constructor(
@@ -391,11 +392,11 @@ export class OnyxClient {
    * fresh identity: that roster change makes the leader distribute a new key. Uses only the existing
    * leave/join requests; no new cryptography.
    */
-  private watchGroupKey(roomId: string, attempts = 0): void {
+  private watchGroupKey(roomId: string): void {
     this.unwatchGroupKey(roomId);
     const room = this.rooms.get(roomId);
-    if (this.disposed || !room?.group || room.group.ready) return;
-    const timer = setTimeout(() => void this.recoverGroupKey(roomId, attempts), this.keyWaitMs);
+    if (this.disposed || !room?.group || room.group.ready || room.recovery?.stopped) return;
+    const timer = setTimeout(() => void this.recoverGroupKey(roomId), this.keyWaitMs);
     this.keyWatch.set(roomId, { timer });
   }
 
@@ -405,57 +406,92 @@ export class OnyxClient {
     this.keyWatch.delete(roomId);
   }
 
-  private async recoverGroupKey(roomId: string, attempts: number): Promise<void> {
+  /**
+   * The attempt budget lives on the room (not in a timer closure), so a reconnect or resume cannot reset
+   * it; it is cleared only when a key actually arrives. The server enforces its own persistent budget for
+   * the session in the room, so a client that ignores this one is still bounded (audit M-9).
+   */
+  private stopRecovery(room: RoomState, text: string): void {
+    room.recovery = { attempts: room.recovery?.attempts ?? MAX_KEY_ATTEMPTS, stopped: true };
+    this.emit('notice', { roomId: room.roomId, level: 'error', text });
+  }
+
+  private async recoverGroupKey(roomId: string): Promise<void> {
     this.keyWatch.delete(roomId);
     const room = this.rooms.get(roomId);
-    if (this.disposed || !room?.group || room.group.ready) return;
+    if (this.disposed || !room?.group || room.group.ready || room.recovery?.stopped) return;
     if (!this.socket.connected) {
-      this.watchGroupKey(roomId, attempts); // offline: look again later, after the resume
+      this.watchGroupKey(roomId); // offline: look again later, after the resume
       return;
     }
+    const attempts = room.recovery?.attempts ?? 0;
     if (attempts >= MAX_KEY_ATTEMPTS) {
-      this.emit('notice', {
-        roomId,
-        level: 'error',
-        text: 'The group key did not arrive. Leave the room and join again.',
-      });
+      this.stopRecovery(room, 'The group key did not arrive. Leave the room and join again.');
       return;
     }
+    room.recovery = { attempts: attempts + 1, stopped: false }; // counted before the request, so failures count
     this.emit('notice', {
       roomId,
       level: 'info',
       text: 'The group key did not arrive. Rejoining to request a new one.',
     });
-    this.rejoining.add(roomId);
     try {
       await this.rejoinPublic(room);
-    } catch {
-      if (this.rooms.get(roomId) !== room) return; // already gone
-      this.rejoining.delete(roomId);
-      this.dropRoom(roomId, 'removed');
+    } catch (err) {
+      if (this.rooms.get(roomId) !== room || this.disposed) return; // already gone
+      const code = err instanceof OnyxError ? err.code : 'INTERNAL';
+      if (code === 'RECOVERY_LIMIT' || code === 'ROOM_FULL' || code === 'FORBIDDEN') {
+        this.stopRecovery(room, 'The group key did not arrive. Leave the room and join again.');
+      } else if (code === 'RATE_LIMITED') {
+        this.watchGroupKey(roomId); // temporary; the attempt stays counted
+      } else if (code === 'TIMEOUT') {
+        // The server may or may not have applied it. Leaving removes whichever identity it holds.
+        void this.request('room:leave', { roomId }).catch(() => undefined);
+        this.dropRoom(roomId, 'removed');
+      } else {
+        this.dropRoom(roomId, 'removed');
+      }
       return;
     }
-    this.rejoining.delete(roomId);
-    this.watchGroupKey(roomId, attempts + 1);
+    this.watchGroupKey(roomId);
   }
 
+  /** Atomic server-side replacement of this session's identity (one roster change, no leave/join gap). */
   private async rejoinPublic(room: RoomState): Promise<void> {
-    await this.request('room:leave', { roomId: room.roomId }).catch(() => undefined);
-    if (this.rooms.get(room.roomId) !== room || this.disposed) return;
-    room.group?.destroy();
+    const previous = {
+      selfId: room.selfId,
+      roster: room.roster,
+      leader: room.leader,
+      group: room.group,
+    };
     const identity = generateGroupIdentity(this.s);
     const selfId = this.newMemberId();
+    // The new identity is installed before the request: the server publishes the roster (and the leader
+    // may answer) before our acknowledgement arrives.
     room.selfId = selfId;
     room.roster = [];
     room.leader = '';
     room.group = new GroupChannel(this.s, room.roomId, selfId, identity);
-    const res = await this.request('room:joinPublic', {
-      roomId: room.roomId,
-      memberId: selfId,
-      ...groupIdentityPublic(this.s, identity),
-    });
-    this.touchExpiry(room.roomId, res.expiresAt);
-    this.emit('room', this.toSnapshot(room));
+    try {
+      const res = await this.request('room:rejoinPublic', {
+        roomId: room.roomId,
+        memberId: selfId,
+        ...groupIdentityPublic(this.s, identity),
+      });
+      previous.group?.destroy();
+      this.touchExpiry(room.roomId, res.expiresAt);
+      this.emit('room', this.toSnapshot(room));
+    } catch (err) {
+      if (err instanceof OnyxError && err.code !== 'TIMEOUT') {
+        // Refused outright: the server kept the old identity, so keep using it.
+        room.group.destroy();
+        room.selfId = previous.selfId;
+        room.roster = previous.roster;
+        room.leader = previous.leader;
+        if (previous.group) room.group = previous.group;
+      }
+      throw err;
+    }
   }
 
   async kick(roomId: string, memberId: string): Promise<void> {
@@ -600,6 +636,7 @@ export class OnyxClient {
       } else if (room.group) {
         room.group.handleSignal(e.from, e.payload);
         this.drainGroup(room);
+        if (room.group.ready) room.recovery = undefined;
       }
     } catch (err) {
       this.cryptoNotice(room.roomId, err);
@@ -673,8 +710,6 @@ export class OnyxClient {
   }
 
   private onClosed(roomId: string, reason: RoomClosedReason): void {
-    // The server confirms our own deliberate leave during a key-recovery re-join; that is not a closure.
-    if (reason === 'left' && this.rejoining.has(roomId)) return;
     if (this.rooms.has(roomId)) this.dropRoom(roomId, reason);
   }
 

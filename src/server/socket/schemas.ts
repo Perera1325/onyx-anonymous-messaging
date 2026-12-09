@@ -62,6 +62,9 @@ export const schemas = {
   joinPublic: z
     .object({ roomId, memberId, boxPk: publicKey, signPk: publicKey })
     .strict() satisfies z.ZodType<JoinPublicReq>,
+  rejoinPublic: z
+    .object({ roomId, memberId, boxPk: publicKey, signPk: publicKey })
+    .strict() satisfies z.ZodType<JoinPublicReq>,
   roomRef: z.object({ roomId }).strict() satisfies z.ZodType<RoomRef>,
   kick: z.object({ roomId, memberId }).strict() satisfies z.ZodType<KickReq>,
   signal: z

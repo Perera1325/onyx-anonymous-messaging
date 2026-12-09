@@ -75,6 +75,7 @@ export function createOnyxServer(cfg: Config, deps: Deps = {}): OnyxServer {
       const sock = session.socketId ? io.sockets.sockets.get(session.socketId) : undefined;
       rooms.removeSession(session, 'session_ended');
       services.limiters.msg.forget(session.id);
+      services.limiters.signal.forget(session.id);
       if (sock) {
         sock.emit('session:expired');
         sock.disconnect(true);

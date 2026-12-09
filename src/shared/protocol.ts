@@ -96,6 +96,7 @@ export interface ClientToServerEvents {
     cb: (r: Ack<{ roomId: string; expiresAt: number }>) => void,
   ) => void;
   'room:joinPublic': (req: JoinPublicReq, cb: (r: Ack<{ expiresAt: number }>) => void) => void;
+  'room:rejoinPublic': (req: JoinPublicReq, cb: (r: Ack<{ expiresAt: number }>) => void) => void;
   'room:listPublic': (cb: (r: Ack<{ rooms: RoomSummary[] }>) => void) => void;
   'room:leave': (req: RoomRef, cb: (r: Ack) => void) => void;
   'room:kick': (req: KickReq, cb: (r: Ack) => void) => void;

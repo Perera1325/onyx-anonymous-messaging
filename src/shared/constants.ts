@@ -32,6 +32,7 @@ export const ERROR_CODES = [
   'JOIN_DENIED',
   'ROOM_NOT_FOUND',
   'ROOM_FULL',
+  'RECOVERY_LIMIT',
   'ROOM_EXISTS',
   'NOT_A_MEMBER',
   'FORBIDDEN',
