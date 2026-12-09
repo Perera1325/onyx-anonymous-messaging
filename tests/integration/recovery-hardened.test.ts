@@ -190,16 +190,33 @@ describe('Option A-Hardened: rate-limit exhaustion and temporary failures', () =
   }, 20_000);
 
   it('a temporarily rate-limited rejoin is retried later without extra rotations', async () => {
+    // The server runs on a FakeClock, so a token bucket never refills until the test advances the clock:
+    // the outcome does not depend on real timing. B's session has 2 join tokens: the join and the first
+    // rejoin use both, so the second rejoin is refused (RATE_LIMITED) with no rotation.
     const { a, bp, roomId, hooks, cId } = await setup(
       { keyWaitMs: 600 },
-      { JOIN_BURST: '2', JOIN_PER_MIN: '600' }, // 10 tokens per second after the burst
+      { JOIN_BURST: '2', JOIN_PER_MIN: '600' },
     );
-    await bp.client.joinPublicRoom(roomId); // token 1 of B's session
-    await until(() => rejoins(bp) >= 1, 10_000, 'first attempt'); // token 2
-    hooks.dropTo = () => false;
-    await until(() => keyed(bp.client, roomId), 20_000, 'eventually keyed');
+    // The refusal happens in the handler's per-session join limiter, so observe the limiter itself.
+    const limiter = ts.server.services.limiters.join;
+    const outcomes: string[] = [];
+    const origTake = limiter.take.bind(limiter);
+    limiter.take = (key) => {
+      const wait = origTake(key);
+      if (wait > 0) outcomes.push('RATE_LIMITED');
+      return wait;
+    };
+    await bp.client.joinPublicRoom(roomId);
+    // Wait for the server's own record of the refusal, not for a client notice (which precedes the request).
+    await until(() => outcomes.includes('RATE_LIMITED'), 10_000, 'second attempt refused');
+    hooks.dropTo = () => false; // the relay stops dropping
+    ts.clock.advance(5000); // refill, at least one key wait before the third attempt
+    await until(() => keyed(bp.client, roomId), 15_000, 'keyed by the third attempt');
+    expect(outcomes).toEqual(['RATE_LIMITED']); // exactly one refusal, then the refilled bucket admits
+    expect(rejoins(bp)).toBe(3);
     expect(a.client.snapshot(roomId)!.members.length).toBe(3);
-    expect(hooks.calls.filter((t) => t === cId).length).toBeLessThanOrEqual(1 + 3);
+    // Join + first rejoin + third rejoin. The refused attempt caused no rotation.
+    expect(hooks.calls.filter((t) => t === cId).length).toBe(3);
   }, 40_000);
 
   it('a connection dropped while the key update is in flight recovers with exactly one extra rotation', async () => {
