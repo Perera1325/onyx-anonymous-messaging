@@ -28,9 +28,9 @@ Commands (from the repository root): `npm test` (vitest), `npx playwright test`,
 | Suite                                                                 | Branch                          | Result                                                         |
 | --------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------- |
 | `tests/integration/recovery-review.test.ts` (baseline A measurements) | `analysis/key-recovery-options` | 5 passed, 10 `it.todo`; 3 consecutive runs                     |
-| `tests/unit/recovery.test.ts`                                         | `hardening/key-recovery-m9`     | 10 passed                                                      |
+| `tests/unit/recovery.test.ts`                                         | `hardening/key-recovery-m9`     | 16 passed                                                      |
 | `tests/integration/recovery-hardened.test.ts`                         | `hardening/key-recovery-m9`     | 9 passed, 14 `it.todo` (Option B and C specifications); 3 runs |
-| Full vitest suite                                                     | `hardening/key-recovery-m9`     | 12 files, 152 passed, 14 todo                                  |
+| Full vitest suite                                                     | `hardening/key-recovery-m9`     | 12 files, 158 passed, 14 todo                                  |
 | Browser tests (Playwright, local Chrome)                              | `hardening/key-recovery-m9`     | 5 passed                                                       |
 | Lint, typecheck, format                                               | `hardening/key-recovery-m9`     | clean                                                          |
 | Mutation: client resets budget on resume                              | local, reverted                 | reconnect-cycle test fails (6 rejoins, expected 3)             |
@@ -41,6 +41,7 @@ Option C, not passing tests**. They do not count as evidence.
 
 ## 3. What the evidence does not cover
 
+- **Many-session churn and 256-id exhaustion are documented limitations, not tested and not solved.**
 - No real Tor run of the recovery path (neither A nor A-Hardened); CI Tor runs covered joins and messaging.
 - No end-to-end 256-id exhaustion test (unit test covers the reserve logic with a lowered threshold).
 - No load or soak test; no many-session churn test (S6 is documented, not tested).

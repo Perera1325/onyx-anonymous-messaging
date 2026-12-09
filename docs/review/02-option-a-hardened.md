@@ -1,5 +1,8 @@
 # Option A-Hardened: M-9 fixes (implemented on `hardening/key-recovery-m9`)
 
+> **Limitations first:** many-session churn is rate-limited, not prevented, and a room that has used all 256 member
+> ids refuses every join with no recovery. See section 4 and [README](README.md).
+
 Based on feature commit `8a9951c`. The shipped behaviour on the feature branch is unchanged. **No cryptographic
 primitive, key derivation, message format or key-update format was changed.** The only protocol surface added is
 one relay request, `room:rejoinPublic`, plus one error code, `RECOVERY_LIMIT`.
@@ -45,8 +48,11 @@ malicious _server_ is outside this mechanism (it can already withhold or fabrica
 - Many cheap anonymous sessions can still churn a public room and burn its 256 ids (rate-limited, not stopped).
   Needs an edge/proof-of-work/capacity plan (audit M-4); not implemented.
 - The refill (1 per 10 min) is a policy choice, untested over Tor.
-- Rejoin moves the member to the back of the join order. If the **leader** ever used it, leadership would move.
-  The leader never lacks a key, so the client does not do this, but the server does not forbid it.
+- Rejoin moves the member to the back of the join order. The server therefore **refuses it for the current leader**
+  (`FORBIDDEN`, tested). The next member in line could still become leader if the roster changes for other reasons;
+  whether forcing such changes is exploitable is a reviewer question (08, Q6).
+- **256-member-ID exhaustion is not solved.** Ids are never reused; at 256 the room refuses all joins. The reserve (32) protects only the recovery path's share.
+- **Many-session churn is not solved** (see the threat table).
 - `room:rejoinPublic` does not prove the caller is "keyless"; any member can use it. That is intended
   (the server cannot know), and bounded by the budget.
 - Roster and leader are still trusted from the server (H-3).
@@ -54,9 +60,10 @@ malicious _server_ is outside this mechanism (it can already withhold or fabrica
 
 ## 5. Test evidence (all run; see [07](07-comparison-and-evidence.md))
 
-- `tests/unit/recovery.test.ts`, 10 tests, fake clock: atomic replace (one roster event, same member count), fail
+- `tests/unit/recovery.test.ts`, 16 tests, fake clock: atomic replace (one roster event, same member count), fail
   closed on a failed replace, non-member refused, restart loses room, budget 3 then `RECOVERY_LIMIT`, survives
-  reconnect/leave-join, refill and cap, per-session independence, churn bucket and refill, id reserve, per-session id cap.
+  reconnect/leave-join, refill and cap, per-session independence, churn bucket and refill, id reserve, per-session id cap, leader refused, private rooms refused, churn refusal does not spend the member's budget,
+  session end and room destruction/expiry erase state.
 - `tests/integration/recovery-hardened.test.ts`, 9 passing (3 consecutive full runs): 3 attempts across repeated
   reconnect cycles with exactly 1 rotation each; exhaustion keeps the room and refuses to send; server budget
   bounds a client that ignores its own; lost `room:leave` irrelevant; lost acknowledgement leaves no ghost;

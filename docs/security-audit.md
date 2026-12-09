@@ -25,6 +25,9 @@ check below). Do not present it as anonymous, untraceable, or audited.
 | Medium   | 9     | 5                    | 4                             |
 | Low      | 8     | 1 (partly)           | 7                             |
 
+Counts describe the feature branch. M-9 is counted as open here because it is fixed **only** on
+`hardening/key-recovery-m9` (not merged, not independently reviewed); the feature branch still ships Option A.
+
 ## Critical
 
 None identified.
