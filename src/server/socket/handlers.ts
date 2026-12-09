@@ -34,6 +34,7 @@ export interface Services {
   rooms: RoomService;
   limiters: {
     msg: RateLimiter;
+    signal: RateLimiter;
     roomCreate: RateLimiter;
     join: RateLimiter;
     sessionStart: RateLimiter;
@@ -48,6 +49,7 @@ const MAX_LIMITED_EVENTS_BEFORE_DISCONNECT = 100;
 export function createLimiters(cfg: Config, clock: Clock): Services['limiters'] {
   return {
     msg: new RateLimiter(cfg.limits.msg, clock),
+    signal: new RateLimiter(cfg.limits.signal, clock),
     roomCreate: new RateLimiter(cfg.limits.roomCreate, clock),
     join: new RateLimiter(cfg.limits.join, clock),
     sessionStart: new RateLimiter(cfg.limits.sessionStart, clock),
@@ -112,6 +114,7 @@ const SAFE_MESSAGES: Record<ErrorCode, string> = {
   JOIN_DENIED: 'Unable to join this room.',
   ROOM_NOT_FOUND: 'Room not found.',
   ROOM_FULL: 'Room is full.',
+  RECOVERY_LIMIT: 'Key recovery limit reached. Leave the room and join again.',
   ROOM_EXISTS: 'Room already exists.',
   NOT_A_MEMBER: 'Not a member of this room.',
   FORBIDDEN: 'Not allowed.',
@@ -119,7 +122,7 @@ const SAFE_MESSAGES: Record<ErrorCode, string> = {
   INTERNAL: 'Internal error.',
 };
 
-type Limit = 'msg' | 'roomCreate' | 'join' | null;
+type Limit = 'msg' | 'signal' | 'roomCreate' | 'join' | null;
 
 /** Wires every event of one connection. Each event is validated, authenticated and rate limited. */
 export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services): void {
@@ -241,6 +244,7 @@ export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services
     svc.rooms.removeSession(s);
     svc.sessions.end(s.id);
     svc.limiters.msg.forget(s.id);
+    svc.limiters.signal.forget(s.id);
     data.sid = undefined;
     return {};
   });
@@ -262,6 +266,9 @@ export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services
   on('room:joinPublic', { schema: schemas.joinPublic, auth: true, limit: 'join' }, (s, r) =>
     svc.rooms.joinPublic(need(s), r.roomId, r.memberId, r.boxPk, r.signPk),
   );
+  on('room:rejoinPublic', { schema: schemas.rejoinPublic, auth: true, limit: 'join' }, (s, r) =>
+    svc.rooms.rejoinPublic(need(s), r.roomId, r.memberId, r.boxPk, r.signPk),
+  );
   on('room:listPublic', { auth: true, limit: 'join' }, () => ({ rooms: svc.rooms.listPublic() }));
   on('room:leave', { schema: schemas.roomRef, auth: true, limit: null }, (s, r) => {
     svc.rooms.leave(need(s), r.roomId);
@@ -271,7 +278,7 @@ export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services
     svc.rooms.kick(need(s), r.roomId, r.memberId);
     return {};
   });
-  on('room:signal', { schema: schemas.signal, auth: true, limit: 'join' }, (s, r) => {
+  on('room:signal', { schema: schemas.signal, auth: true, limit: 'signal' }, (s, r) => {
     svc.rooms.relaySignal(need(s), r.roomId, r.to, r.payload);
     return {};
   });

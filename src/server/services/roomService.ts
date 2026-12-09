@@ -18,6 +18,8 @@ export class RoomError extends Error {
       | 'JOIN_DENIED'
       | 'ROOM_NOT_FOUND'
       | 'ROOM_FULL'
+      | 'RECOVERY_LIMIT'
+      | 'RATE_LIMITED'
       | 'ROOM_EXISTS'
       | 'NOT_A_MEMBER'
       | 'FORBIDDEN'
@@ -61,6 +63,10 @@ interface Room {
   members: Map<string, Member>; // keyed by session id
   /** Every member id ever used in this room: ids are never reused, so nobody can impersonate a departed member. */
   usedMemberIds: Set<string>;
+  /** Room-wide membership churn bucket (joins and rejoins); limits rotations and id consumption. */
+  churn: { tokens: number; updated: number };
+  /** Per member session: remaining rejoins. Lives as long as the room, so reconnecting cannot reset it. */
+  rejoin: Map<string, { tokens: number; updated: number }>;
   messages: StoredMessage[];
 }
 
@@ -107,6 +113,10 @@ export class RoomService {
       | 'maxTotalMessages'
       | 'maxFailedJoins'
       | 'publicRoomCapacity'
+      | 'rejoinBudget'
+      | 'rejoinRefillMs'
+      | 'roomChurn'
+      | 'memberIdReserve'
     >,
     private readonly clock: Clock,
     private readonly notifier: RoomNotifier,
@@ -185,10 +195,74 @@ export class RoomService {
     if (!room || room.kind !== 'public') throw new RoomError('ROOM_NOT_FOUND');
     if (room.members.has(session.id)) throw new RoomError('FORBIDDEN', 'already a member');
     if (room.members.size >= room.capacity) throw new RoomError('ROOM_FULL');
+    this.takeChurn(room);
     this.addMember(room, session, memberId, boxPk, signPk);
     this.touch(room);
     this.publishRoster(room);
     return { expiresAt: this.roomExpiry(room) };
+  }
+
+  /**
+   * Key recovery for a member that never received its group key: atomically replaces the session's
+   * identity (one roster change, so one rotation) instead of leave + join (two). It cannot create a
+   * duplicate or stale membership, is bounded per session and room by a slowly refilling budget that
+   * lives with the room (a reconnect does not reset it), counts against the room churn bucket, and never
+   * uses the last `memberIdReserve` member ids, which stay available for new joiners.
+   */
+  rejoinPublic(
+    session: Session,
+    roomId: string,
+    memberId: string,
+    boxPk: string,
+    signPk: string,
+  ): JoinResult {
+    const room = this.rooms.get(roomId);
+    if (!room || room.kind !== 'public') throw new RoomError('ROOM_NOT_FOUND');
+    const old = room.members.get(session.id);
+    if (!old) throw new RoomError('NOT_A_MEMBER');
+    if (room.usedMemberIds.size >= MAX_MEMBER_IDS_PER_ROOM - this.cfg.memberIdReserve) {
+      throw new RoomError('ROOM_FULL');
+    }
+    this.takeRejoin(room, session.id);
+    this.takeChurn(room);
+    room.members.delete(session.id);
+    try {
+      this.addMember(room, session, memberId, boxPk, signPk);
+    } catch (err) {
+      room.members.set(session.id, old); // fail closed: keep the previous membership untouched
+      throw err;
+    }
+    this.touch(room);
+    this.publishRoster(room);
+    return { expiresAt: this.roomExpiry(room) };
+  }
+
+  private takeChurn(room: Room): void {
+    const b = this.cfg.roomChurn;
+    const now = this.clock.now();
+    room.churn.tokens = Math.min(
+      b.burst,
+      room.churn.tokens + ((now - room.churn.updated) / 1000) * b.refillPerSec,
+    );
+    room.churn.updated = now;
+    if (room.churn.tokens < 1) throw new RoomError('RATE_LIMITED');
+    room.churn.tokens -= 1;
+  }
+
+  private takeRejoin(room: Room, sessionId: string): void {
+    const now = this.clock.now();
+    let st = room.rejoin.get(sessionId);
+    if (!st) {
+      st = { tokens: this.cfg.rejoinBudget, updated: now };
+      room.rejoin.set(sessionId, st);
+    }
+    st.tokens = Math.min(
+      this.cfg.rejoinBudget,
+      st.tokens + (now - st.updated) / this.cfg.rejoinRefillMs,
+    );
+    st.updated = now;
+    if (st.tokens < 1) throw new RoomError('RECOVERY_LIMIT');
+    st.tokens -= 1;
   }
 
   listPublic(): RoomSummary[] {
@@ -401,6 +475,8 @@ export class RoomService {
       failedJoins: 0,
       members: new Map(),
       usedMemberIds: new Set(),
+      churn: { tokens: this.cfg.roomChurn.burst, updated: now },
+      rejoin: new Map(),
       messages: [],
     };
   }
