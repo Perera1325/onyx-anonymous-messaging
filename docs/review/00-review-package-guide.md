@@ -19,7 +19,8 @@ Out of scope unless you choose otherwise: private rooms, UI, Tor deployment hard
 5. [06 threat models](06-threat-models-and-attack-scenarios.md), [07 comparison and evidence](07-comparison-and-evidence.md).
 6. [08 questions](08-questions-for-the-independent-reviewer.md) (please answer each).
 7. [10 test plan](10-test-plan-tor-id-exhaustion-churn.md) and [11 dependency review status](11-dependency-review-403.md).
-8. Existing design documents: `docs/cryptographic-design.md`, `docs/threat-model.md`, `docs/security-audit.md`.
+8. [12 H-3 signed-roster design](12-h3-signed-roster-design.md) (design only, nothing implemented).
+9. Existing design documents: `docs/cryptographic-design.md`, `docs/threat-model.md`, `docs/security-audit.md`.
 
 ## 3. Code to read
 
