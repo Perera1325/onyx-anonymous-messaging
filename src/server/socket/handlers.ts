@@ -10,6 +10,7 @@ import type {
 import type { Clock } from '../clock.js';
 import type { Config } from '../config.js';
 import type { Logger } from '../logger.js';
+import type { IpGuard, IpLimit } from '../services/ipGuard.js';
 import { RateLimiter } from '../services/rateLimiter.js';
 import { RoomError } from '../services/roomService.js';
 import type { RoomNotifier, RoomService } from '../services/roomService.js';
@@ -24,6 +25,8 @@ type OnyxSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 interface SocketData {
   sid?: string;
   limited?: number;
+  /** Opaque keyed hash of the client address (never the address itself). */
+  ipKey?: string;
 }
 
 export interface Services {
@@ -41,6 +44,7 @@ export interface Services {
     sessionResume: RateLimiter;
     event: RateLimiter;
   };
+  ip: IpGuard;
 }
 
 const UNAUTH_TIMEOUT_MS = 10_000;
@@ -127,6 +131,13 @@ type Limit = 'msg' | 'signal' | 'roomCreate' | 'join' | null;
 /** Wires every event of one connection. Each event is validated, authenticated and rate limited. */
 export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services): void {
   const data = socket.data as SocketData;
+  data.ipKey = svc.ip.keyOf(socket.request.headers, socket.request.socket.remoteAddress);
+  // Over the per-address connection cap: drop before anything else is registered (fail closed).
+  if (!svc.ip.opened(data.ipKey)) {
+    socket.disconnect(true);
+    return;
+  }
+  const ipKey = data.ipKey;
   const raw = socket as unknown as {
     on: (event: string, fn: (...args: unknown[]) => void) => void;
   };
@@ -179,6 +190,13 @@ export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services
             return;
           }
           if (opts.limit) {
+            if (opts.limit === 'roomCreate' || opts.limit === 'join') {
+              const wIp = svc.ip.take(opts.limit, ipKey);
+              if (wIp > 0) {
+                respond(fail('RATE_LIMITED', SAFE_MESSAGES.RATE_LIMITED, wIp));
+                return;
+              }
+            }
             const w = svc.limiters[opts.limit].take(session.id);
             if (w > 0) {
               respond(fail('RATE_LIMITED', SAFE_MESSAGES.RATE_LIMITED, w));
@@ -213,6 +231,7 @@ export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services
   // ------------------------------------------------------------------ session
   on('session:start', { auth: false, limit: null }, () => {
     if (data.sid) throw new RoomError('FORBIDDEN');
+    takeIp(svc.ip, 'sessionStart', ipKey); // first, so one address cannot drain the global budget
     takeGlobal(svc.limiters.sessionStart, 'global');
     const { token, session } = svc.sessions.create();
     data.sid = session.id;
@@ -293,6 +312,7 @@ export function registerConnection(io: OnyxIo, socket: OnyxSocket, svc: Services
 
   socket.on('disconnect', () => {
     clearTimeout(unauthTimer);
+    svc.ip.closed(ipKey);
     svc.limiters.event.forget(socket.id);
     const session = data.sid ? svc.sessions.get(data.sid) : undefined;
     if (session) svc.sessions.detach(session, socket.id); // kept for the reconnect grace window
@@ -303,6 +323,11 @@ class RateLimitedError extends Error {
   constructor(public readonly retryAfterMs: number) {
     super('rate limited');
   }
+}
+
+function takeIp(ip: IpGuard, kind: IpLimit, key: string): void {
+  const wait = ip.take(kind, key);
+  if (wait > 0) throw new RateLimitedError(wait);
 }
 
 function takeGlobal(limiter: RateLimiter, key: string): void {

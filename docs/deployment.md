@@ -57,6 +57,25 @@ upgrade**, set `HTTPS_ENABLED=true`, `ALLOWED_ORIGINS=https://your.domain` and *
 log without client addresses). A clearnet proxy sees client IP addresses; state this in your privacy
 notice. VPN use is optional and never required by ONYX.
 
+## 5a. Per-address limits (optional, clearnet only)
+
+The default build keeps no network identifiers, because behind Tor every client appears as loopback. For a
+clearnet deployment behind a proxy you control, `IP_LIMITS_ENABLED=true` adds per-address limits on
+handshakes, concurrent sockets, session starts, room creation and joins. These protect the shared global
+budgets, which a single address could otherwise drain.
+
+- Set `CLIENT_IP_HEADER` to the header your proxy writes (`x-forwarded-for`, or `cf-connecting-ip` behind
+  Cloudflare) and `TRUSTED_PROXY_HOPS` to the number of proxies. The server counts that many entries from the
+  **right**, so a prefix added by the client is ignored. The app port must not be reachable except through
+  that proxy, or the header can be forged.
+- If the header is missing or malformed, the client falls into one shared "unknown" bucket (fail closed).
+- Addresses are reduced to a keyed hash with a per-process random key, held in RAM, never logged and erased on
+  shutdown. IPv6 is grouped by /64. Tracking is capped (`IP_MAX_TRACKED`).
+- Do **not** enable it on the onion service: all Tor clients would share one bucket. With a Unix socket the
+  server refuses to start unless `CLIENT_IP_HEADER` is set.
+- Limits are shared by everyone behind one address (a school or office network). The defaults are untuned
+  guesses and have not been load tested.
+
 ## 6. Operating
 
 Updates: `git pull`, rebuild, restart (this ends all active conversations by design). Monitor

@@ -45,14 +45,16 @@ export interface TestClient {
 
 export async function newClient(
   url: string,
-  opts: { origin?: string; start?: boolean } = {},
+  opts: { origin?: string; start?: boolean; headers?: Record<string, string> } = {},
 ): Promise<TestClient> {
   const socket: ClientSocket = connect(url, {
     transports: ['websocket'],
     forceNew: true,
     reconnection: false,
     autoConnect: false,
-    ...(opts.origin ? { extraHeaders: { Origin: opts.origin } } : {}),
+    ...(opts.origin || opts.headers
+      ? { extraHeaders: { ...(opts.origin ? { Origin: opts.origin } : {}), ...opts.headers } }
+      : {}),
   });
   const client = await OnyxClient.create(socket);
   const tc: TestClient = { client, socket, messages: [], notices: [], closed: [] };

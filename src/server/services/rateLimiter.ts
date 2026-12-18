@@ -38,6 +38,10 @@ export class RateLimiter {
     return Math.ceil(((1 - st.tokens) / this.bucket.refillPerSec) * 1000);
   }
 
+  has(key: string): boolean {
+    return this.buckets.has(key);
+  }
+
   forget(key: string): void {
     this.buckets.delete(key);
   }
