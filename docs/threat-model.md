@@ -29,7 +29,9 @@ ONYX reduces what a relay operator and passive network observers can learn about
 - Tampering, replay, reordering and cross-room replay of messages are detected (unit tests).
 - Removed public-room members cannot read later messages (unit test), subject to the leader/server caveats.
 - No identifiers are requested or stored: no account, username, email, phone, avatar. Rate limiting is keyed
-  by session id, not IP; the application does not read or log client IP addresses.
+  by session id, not IP, and by default the application does not read or log client IP addresses. The optional
+  per-address limits (`IP_LIMITS_ENABLED`, clearnet only) read the address a trusted proxy supplies and keep only a
+  keyed hash of it in RAM (never logged, erased on restart); the proxy and any CDN in front still see addresses.
 
 ## What ONYX does not protect
 

@@ -7,6 +7,11 @@ nothing stored on disk.** The server relays ciphertext and keeps it in RAM for a
 > [docs/threat-model.md](docs/threat-model.md) before relying on it. Tor support is configured and
 > documented but **has not yet been tested against a real onion service** (see
 > [docs/testing.md](docs/testing.md) for exactly what has been verified).
+>
+> **Known open issues:** the server asserts public-room membership and leadership (audit H-3, design only in
+> [docs/review/12-h3-signed-roster-design.md](docs/review/12-h3-signed-roster-design.md)); a public room can
+> still be retired by sustained churn (member ids are never reused); real-Tor key recovery is untested; and no
+> independent cryptographic review has happened. See [docs/review/README.md](docs/review/README.md).
 
 ## Features
 
@@ -19,6 +24,8 @@ nothing stored on disk.** The server relays ciphertext and keeps it in RAM for a
   (configurable). Server restart wipes everything. No database, Redis, disk store or content logs.
 - **Hardened**: strict CSP, no third-party requests, WebSocket-only transport, same-origin enforcement,
   strict schemas, per-session rate limits, bounded memory.
+- **Optional per-address limits** (clearnet, off by default): handshake, connection, session and room-creation
+  limits keyed by a hash of the client address that a trusted proxy supplies; never stored or logged.
 - **Tor-ready**: v3 onion service configuration (Unix socket or loopback), plus normal HTTPS deployment.
 
 ## Quick start
@@ -58,6 +65,8 @@ Docker (loopback only): `docker compose up --build`.
 | [docs/data-retention.md](docs/data-retention.md)             | what is held where, for how long                  |
 | [docs/privacy-policy.md](docs/privacy-policy.md)             | operator-facing privacy notice template           |
 | [docs/deployment.md](docs/deployment.md)                     | Ubuntu deployment (Tor and HTTPS)                 |
+| [docs/load-test.md](docs/load-test.md)                       | local capacity probe at the staging caps          |
+| [docs/review/README.md](docs/review/README.md)               | independent-review package and open risks         |
 | [docs/tor-setup.md](docs/tor-setup.md)                       | onion service setup and two-client verification   |
 | [docs/development.md](docs/development.md)                   | project layout and workflow                       |
 | [docs/testing.md](docs/testing.md)                           | test inventory and results actually obtained      |
