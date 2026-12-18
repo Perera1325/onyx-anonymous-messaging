@@ -6,8 +6,9 @@ ONYX is **not production-ready**. No PR is open; nothing is merged or deployed. 
 ## Prominent limitations
 
 1. **Many-session churn is not prevented**, only rate-limited by a per-room churn bucket.
-2. **256-member-ID exhaustion is not solved.** Ids are never reused, so a room that has burned 256 ids refuses every
-   join and cannot recover. The 32-id reserve protects only recovery attempts.
+2. **Member-ID exhaustion is mitigated, not solved** (`hardening/member-id-cap`). Ids are never reused, so a room
+   that has burned its ids (256 by default, configurable) refuses every join and cannot recover; it now fails with a
+   clear `ROOM_RETIRED` error and leaves the public list. The 32-id reserve protects only recovery attempts.
 3. Roster and leader remain server-asserted (H-3). No independent cryptographic review has happened.
 
 ## What changed on `hardening/key-recovery-m9` (relative to `8a9951c`)
@@ -53,7 +54,7 @@ One roster publication follows, so the leader rotates once.
 | Risk                                     | Status                                  |
 | ---------------------------------------- | --------------------------------------- |
 | Many-session churn                       | Documented, rate-limited, not prevented |
-| 256-id exhaustion                        | Documented, not solved                  |
+| Member-id exhaustion                     | Mitigated on `hardening/member-id-cap`  |
 | Server-asserted roster and leader (H-3)  | Open by design                          |
 | Recovery over real Tor                   | Untested                                |
 | Refill and churn parameters              | Policy guesses, untested under load     |

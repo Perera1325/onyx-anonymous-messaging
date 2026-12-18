@@ -118,6 +118,7 @@ const SAFE_MESSAGES: Record<ErrorCode, string> = {
   JOIN_DENIED: 'Unable to join this room.',
   ROOM_NOT_FOUND: 'Room not found.',
   ROOM_FULL: 'Room is full.',
+  ROOM_RETIRED: 'This room can no longer admit new members. Create a new room.',
   RECOVERY_LIMIT: 'Key recovery limit reached. Leave the room and join again.',
   ROOM_EXISTS: 'Room already exists.',
   NOT_A_MEMBER: 'Not a member of this room.',
