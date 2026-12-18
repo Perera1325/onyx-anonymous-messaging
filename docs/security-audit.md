@@ -64,7 +64,7 @@ the leader will encrypt the next epoch key to it, so the server can read subsequ
 visible sign unless members compare the roster fingerprint out of band. The leader is also server-asserted.
 Public rooms are open to anyone, so confidentiality there is always "to whoever is a member"; the issue is that
 membership can be forged invisibly. **Mitigation implemented:** `rosterFingerprint` for out-of-band comparison.
-**Not implemented:** signed membership/transcript consistency checks.
+**Not implemented:** signed membership/transcript consistency checks. A design for them (design only, unreviewed) is in [review/12-h3-signed-roster-design.md](review/12-h3-signed-roster-design.md).
 
 ## Medium
 
