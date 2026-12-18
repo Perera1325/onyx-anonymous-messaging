@@ -12,7 +12,9 @@ timing information needed to relay and expire data. This is kept in memory only 
 room close, or restart (default: messages 10 minutes, rooms 30 minutes of inactivity).
 
 **What it does not do:** no analytics, advertising, tracking scripts, cookies, or remote fonts; message
-content is not logged or written to disk; the application does not record IP addresses.
+content is not logged or written to disk; by default the application does not record IP addresses.
+If the operator turns on the optional per-address limits (`IP_LIMITS_ENABLED`), the server reads the client
+address your proxy provides and keeps only a keyed hash of it in memory, never logs it, and erases it on restart.
 
 **What you should know:** your network provider, and the operator's web server or Tor relay path, may see
 connection metadata that ONYX does not control. Using Tor Browser reduces what the server operator can learn

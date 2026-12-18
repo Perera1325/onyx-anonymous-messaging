@@ -5,6 +5,7 @@ import express from 'express';
 import type { Express, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import type { Config } from './config.js';
+import { SECURITY_TXT } from './securityTxt.js';
 
 /** Locates the built frontend (dist/public) both when running from dist/ and via tsx from src/. */
 export function resolvePublicDir(): string {
@@ -85,6 +86,10 @@ export function createApp(cfg: Config, publicDir: string): Express {
 
   app.get('/healthz', (_req, res) => {
     res.json({ status: 'ok' }); // deliberately no version, uptime, counts or host details
+  });
+
+  app.get('/.well-known/security.txt', (_req, res) => {
+    res.type('text/plain; charset=utf-8').send(SECURITY_TXT);
   });
 
   app.use(express.static(publicDir, { index: 'index.html', dotfiles: 'ignore', redirect: false }));
