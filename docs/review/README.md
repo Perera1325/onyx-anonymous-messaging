@@ -5,9 +5,13 @@
 > 1. **Many-session churn.** An attacker using many anonymous sessions can join, leave and rejoin a public room
 >    repeatedly. The per-session recovery budget does not apply across sessions. The room churn bucket (30 per
 >    minute by default) only slows this down.
-> 2. **256-member-ID exhaustion.** Member ids are never reused (this prevents impersonating a departed member), and
->    a room stops admitting anyone after 256 ids. A sustained churn attack can therefore make a public room refuse
->    all joins, and no mechanism here recovers it (the room must expire or be recreated). The 32-id reserve only
+> 2. **Member-ID exhaustion: mitigated on `hardening/member-id-cap`, not solved.** Member ids are never reused (this
+>    prevents impersonating a departed member), so a room can admit only a bounded number of distinct ids (256 by
+>    default, now `MAX_MEMBER_IDS_PER_ROOM`, up to 4096). A sustained churn attack can still make an open public room
+>    refuse all joins and nothing recovers it (the room must expire or be recreated). What the branch adds: a clear
+>    `ROOM_RETIRED` error instead of "Room is full", a spent room drops out of the public list, and members already
+>    inside keep chatting. A real fix needs a client change (identity bound to id and key) or a new room; that
+>    protocol change is not made here. The 32-id reserve only
 >    keeps _recovery_ from consuming the last ids; it does not stop an attacker from using them. This needs an edge,
 >    proof-of-work or capacity plan (audit M-4) that does not exist yet.
 > 3. The server still asserts roster and leader (H-3). Nothing is independently reviewed.

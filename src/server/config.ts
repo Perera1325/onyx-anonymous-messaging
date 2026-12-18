@@ -45,6 +45,9 @@ const schema = z.object({
   ROOM_CHURN_BURST: posInt(30),
   ROOM_CHURN_PER_MIN: z.coerce.number().positive().default(30),
   MEMBER_ID_RESERVE: posInt(32),
+  // Every member id a room has ever admitted is remembered so ids are never reused (audit M-1). A room that has
+  // used this many stops admitting new members (and drops out of the public list).
+  MAX_MEMBER_IDS_PER_ROOM: z.coerce.number().int().min(16).max(4096).default(256),
   SESSION_START_BURST: posInt(30),
   SESSION_START_PER_SEC: z.coerce.number().positive().default(5),
   // Resuming has its own budget so a flood of new sessions cannot lock out reconnecting users.
@@ -99,6 +102,7 @@ export interface Config {
   rejoinRefillMs: number;
   roomChurn: Bucket;
   memberIdReserve: number;
+  maxMemberIdsPerRoom: number;
   ip: IpLimitsConfig;
   limits: {
     msg: Bucket;
@@ -151,6 +155,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       throw new ConfigError(`Invalid configuration: ALLOWED_ORIGINS entry is not an origin`);
     }
   }
+  if (e.MEMBER_ID_RESERVE >= e.MAX_MEMBER_IDS_PER_ROOM) {
+    throw new ConfigError(
+      'Invalid configuration: MEMBER_ID_RESERVE must be below MAX_MEMBER_IDS_PER_ROOM',
+    );
+  }
   if (e.IP_LIMITS_ENABLED && e.UNIX_SOCKET_PATH && !e.CLIENT_IP_HEADER) {
     // On a Unix socket there is no peer address, so every client would share one bucket.
     throw new ConfigError(
@@ -183,6 +192,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rejoinRefillMs: e.REJOIN_REFILL_MS,
     roomChurn: { burst: e.ROOM_CHURN_BURST, refillPerSec: e.ROOM_CHURN_PER_MIN / 60 },
     memberIdReserve: e.MEMBER_ID_RESERVE,
+    maxMemberIdsPerRoom: e.MAX_MEMBER_IDS_PER_ROOM,
     ip: {
       enabled: e.IP_LIMITS_ENABLED,
       ...(e.CLIENT_IP_HEADER ? { header: e.CLIENT_IP_HEADER.toLowerCase() } : {}),

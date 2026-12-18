@@ -18,6 +18,7 @@ export class RoomError extends Error {
       | 'JOIN_DENIED'
       | 'ROOM_NOT_FOUND'
       | 'ROOM_FULL'
+      | 'ROOM_RETIRED'
       | 'RECOVERY_LIMIT'
       | 'RATE_LIMITED'
       | 'ROOM_EXISTS'
@@ -92,9 +93,6 @@ export interface JoinResult {
   expiresAt: number;
 }
 
-/** Bounds per-room id bookkeeping; a room that has seen this many members stops admitting new ones. */
-const MAX_MEMBER_IDS_PER_ROOM = 256;
-
 const blake2b512 = (data: Buffer): Buffer => createHash('blake2b512').update(data).digest();
 
 export class RoomService {
@@ -117,6 +115,7 @@ export class RoomService {
       | 'rejoinRefillMs'
       | 'roomChurn'
       | 'memberIdReserve'
+      | 'maxMemberIdsPerRoom'
     >,
     private readonly clock: Clock,
     private readonly notifier: RoomNotifier,
@@ -220,7 +219,7 @@ export class RoomService {
     if (!room || room.kind !== 'public') throw new RoomError('ROOM_NOT_FOUND');
     const old = room.members.get(session.id);
     if (!old) throw new RoomError('NOT_A_MEMBER');
-    if (room.usedMemberIds.size >= MAX_MEMBER_IDS_PER_ROOM - this.cfg.memberIdReserve) {
+    if (room.usedMemberIds.size >= this.cfg.maxMemberIdsPerRoom - this.cfg.memberIdReserve) {
       throw new RoomError('ROOM_FULL');
     }
     // Changing identity would hand leadership to the next member and rotate for everyone. A leader always
@@ -277,7 +276,8 @@ export class RoomService {
   listPublic(): RoomSummary[] {
     const out: RoomSummary[] = [];
     for (const r of this.rooms.values()) {
-      if (r.kind === 'public' && r.listed) {
+      // A room whose ids are spent can never admit anyone again: do not offer it to new users.
+      if (r.kind === 'public' && r.listed && r.usedMemberIds.size < this.cfg.maxMemberIdsPerRoom) {
         out.push({
           roomId: r.id,
           kind: 'public',
@@ -500,7 +500,8 @@ export class RoomService {
   ): void {
     if (room.usedMemberIds.has(memberId))
       throw new RoomError('INVALID_PAYLOAD', 'member id in use');
-    if (room.usedMemberIds.size >= MAX_MEMBER_IDS_PER_ROOM) throw new RoomError('ROOM_FULL');
+    if (room.usedMemberIds.size >= this.cfg.maxMemberIdsPerRoom)
+      throw new RoomError('ROOM_RETIRED');
     if (boxPk !== undefined && !isUsableX25519Key(boxPk)) {
       throw new RoomError('INVALID_PAYLOAD', 'unusable public key');
     }

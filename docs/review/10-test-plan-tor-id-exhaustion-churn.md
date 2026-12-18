@@ -23,8 +23,11 @@ invitation URLs in logs.
 
 ## 2. 256 member-id exhaustion
 
-Current behaviour (documented, not solved): ids are never reused; the 256th id is used, then every join is refused
-and the room cannot recover. The 32-id reserve protects only recovery.
+Current behaviour (mitigated on `hardening/member-id-cap`, not solved): ids are never reused; once the cap
+(`MAX_MEMBER_IDS_PER_ROOM`, default 256) is used, every join is refused with `ROOM_RETIRED`, the room leaves the
+public list and cannot recover. Unit and socket tests for the bound itself exist (`memberIdCap.test.ts`,
+`member-id-cap.test.ts`, run at a cap of 16); the scenarios below at the full 256 scale are still a plan. The 32-id
+reserve protects only recovery.
 
 | ID  | Scenario                                                             | Method                                                                     | Pass criteria                                                                                                                                  |
 | --- | -------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
