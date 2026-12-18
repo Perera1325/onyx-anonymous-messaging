@@ -8,6 +8,7 @@ import type { Clock } from './clock.js';
 import type { Config } from './config.js';
 import { silentLogger } from './logger.js';
 import type { Logger } from './logger.js';
+import { IpGuard } from './services/ipGuard.js';
 import { RoomService } from './services/roomService.js';
 import { SessionService } from './services/sessionService.js';
 import { createLimiters, createNotifier, registerConnection } from './socket/handlers.js';
@@ -41,6 +42,8 @@ export function createOnyxServer(cfg: Config, deps: Deps = {}): OnyxServer {
   // Bound open connections (every one costs memory/fds even before it authenticates).
   http.maxConnections = cfg.maxConnections;
 
+  const ip = new IpGuard(cfg, clock);
+
   const io: OnyxIo = new IoServer(http, {
     serveClient: false,
     // WebSocket only: no HTTP long-polling sessions to attack, and no CORS headers are ever sent.
@@ -53,7 +56,7 @@ export function createOnyxServer(cfg: Config, deps: Deps = {}): OnyxServer {
     // Deliberately NOT enabling connectionStateRecovery: it would buffer packets server-side.
     allowRequest: (req, cb) => {
       const ok = isOriginAllowed(req.headers.origin, req.headers.host, cfg.allowedOrigins);
-      cb(null, ok);
+      cb(null, ok && ip.allowHandshake(ip.keyOf(req.headers, req.socket.remoteAddress)));
     },
   });
 
@@ -66,6 +69,7 @@ export function createOnyxServer(cfg: Config, deps: Deps = {}): OnyxServer {
     sessions,
     rooms,
     limiters: createLimiters(cfg, clock),
+    ip,
   };
 
   io.on('connection', (socket) => registerConnection(io, socket, services));
@@ -83,6 +87,7 @@ export function createOnyxServer(cfg: Config, deps: Deps = {}): OnyxServer {
     }
     rooms.sweep();
     for (const l of Object.values(services.limiters)) l.prune();
+    ip.prune();
   };
 
   let timer: NodeJS.Timeout | undefined;
@@ -115,6 +120,7 @@ export function createOnyxServer(cfg: Config, deps: Deps = {}): OnyxServer {
     rooms.destroy(); // erases every room and message before sockets are torn down
     sessions.clear();
     for (const l of Object.values(services.limiters)) l.clear();
+    ip.clear();
     await io.close(); // also closes the underlying HTTP server
     if (cfg.unixSocketPath && existsSync(cfg.unixSocketPath)) unlinkSync(cfg.unixSocketPath);
   };

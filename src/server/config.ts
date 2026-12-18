@@ -53,6 +53,24 @@ const schema = z.object({
   MAX_CONNECTIONS: posInt(2000),
   EVENT_BURST: posInt(60),
   EVENT_PER_SEC: z.coerce.number().positive().default(30),
+  // Per-client-address limits. OFF by default: behind Tor every client looks like loopback and the server
+  // keeps no network identifiers. When enabled, addresses are only ever held in RAM, as keyed hashes.
+  IP_LIMITS_ENABLED: bool,
+  CLIENT_IP_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{1,64}$/, 'must be a header name')
+    .optional(),
+  TRUSTED_PROXY_HOPS: posInt(1, 10),
+  IP_MAX_CONNECTIONS: posInt(20),
+  IP_MAX_TRACKED: posInt(20_000),
+  IP_CONNECT_BURST: posInt(20),
+  IP_CONNECT_PER_MIN: z.coerce.number().positive().default(30),
+  IP_SESSION_START_BURST: posInt(10),
+  IP_SESSION_START_PER_MIN: z.coerce.number().positive().default(10),
+  IP_ROOM_CREATE_BURST: posInt(6),
+  IP_ROOM_CREATE_PER_MIN: z.coerce.number().positive().default(6),
+  IP_JOIN_BURST: posInt(40),
+  IP_JOIN_PER_MIN: z.coerce.number().positive().default(60),
 });
 
 export interface Config {
@@ -81,6 +99,7 @@ export interface Config {
   rejoinRefillMs: number;
   roomChurn: Bucket;
   memberIdReserve: number;
+  ip: IpLimitsConfig;
   limits: {
     msg: Bucket;
     signal: Bucket;
@@ -90,6 +109,20 @@ export interface Config {
     sessionResume: Bucket;
     event: Bucket;
   };
+}
+
+export interface IpLimitsConfig {
+  enabled: boolean;
+  /** Lower-case header carrying the client address, set by a trusted proxy. Unset: the socket address. */
+  header?: string;
+  /** Which entry from the right of a comma-separated header is the client (1 = the last). */
+  trustedHops: number;
+  maxConnections: number;
+  maxTracked: number;
+  connect: Bucket;
+  sessionStart: Bucket;
+  roomCreate: Bucket;
+  join: Bucket;
 }
 
 export interface Bucket {
@@ -118,6 +151,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       throw new ConfigError(`Invalid configuration: ALLOWED_ORIGINS entry is not an origin`);
     }
   }
+  if (e.IP_LIMITS_ENABLED && e.UNIX_SOCKET_PATH && !e.CLIENT_IP_HEADER) {
+    // On a Unix socket there is no peer address, so every client would share one bucket.
+    throw new ConfigError(
+      'Invalid configuration: IP_LIMITS_ENABLED on a Unix socket requires CLIENT_IP_HEADER',
+    );
+  }
   return {
     host: e.HOST,
     port: e.PORT,
@@ -144,6 +183,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rejoinRefillMs: e.REJOIN_REFILL_MS,
     roomChurn: { burst: e.ROOM_CHURN_BURST, refillPerSec: e.ROOM_CHURN_PER_MIN / 60 },
     memberIdReserve: e.MEMBER_ID_RESERVE,
+    ip: {
+      enabled: e.IP_LIMITS_ENABLED,
+      ...(e.CLIENT_IP_HEADER ? { header: e.CLIENT_IP_HEADER.toLowerCase() } : {}),
+      trustedHops: e.TRUSTED_PROXY_HOPS,
+      maxConnections: e.IP_MAX_CONNECTIONS,
+      maxTracked: e.IP_MAX_TRACKED,
+      connect: { burst: e.IP_CONNECT_BURST, refillPerSec: e.IP_CONNECT_PER_MIN / 60 },
+      sessionStart: {
+        burst: e.IP_SESSION_START_BURST,
+        refillPerSec: e.IP_SESSION_START_PER_MIN / 60,
+      },
+      roomCreate: { burst: e.IP_ROOM_CREATE_BURST, refillPerSec: e.IP_ROOM_CREATE_PER_MIN / 60 },
+      join: { burst: e.IP_JOIN_BURST, refillPerSec: e.IP_JOIN_PER_MIN / 60 },
+    },
     limits: {
       msg: { burst: e.MSG_BURST, refillPerSec: e.MSG_PER_SEC },
       signal: { burst: e.SIGNAL_BURST, refillPerSec: e.SIGNAL_PER_SEC },
